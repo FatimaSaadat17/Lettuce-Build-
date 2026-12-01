@@ -6,6 +6,7 @@ import math
 import warnings
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -37,6 +38,14 @@ WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map
 
 def season(year):
     return f"{year}-01-01", f"{year}-04-01"
+
+
+def acquisition_window(year, month):
+    if month is None:
+        return season(year), str(year)
+    start = date(year, month, 1).isoformat()
+    stop = date(year + (month == 12), month % 12 + 1, 1).isoformat()
+    return (start, stop), start[:7]
 
 
 def get_json(url, params=None):
@@ -78,7 +87,7 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2 if path.suffix == ".json" else None) + "\n")
 
 
-def earth_engine(project, years):
+def earth_engine(project, years, month=None):
     import ee
 
     ee.Initialize(project=project)
@@ -91,11 +100,11 @@ def earth_engine(project, years):
         return bands.updateMask(clear).updateMask(bands.mask().reduce(ee.Reducer.min()))
 
     for year in years:
-        start, stop = season(year)
+        (start, stop), period = acquisition_window(year, month)
         images = (ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
                   .filterBounds(area).filterDate(start, stop))
         stack = images.map(mask).median().addBands(landcover).select(list(STACK))
-        name = f"liwa-gee-{year}"
+        name = f"liwa-gee-{period}"
         task = ee.batch.Export.image.toDrive(
             image=stack.toFloat().unmask(NODATA, sameFootprint=False),
             description=name, folder="SabkhaGuard", fileNamePrefix=name,
@@ -107,8 +116,8 @@ def earth_engine(project, years):
         print(f"Started {name}: {task.id}", flush=True)
 
 
-def search_scenes(year, per_tile):
-    start, stop = season(year)
+def search_scenes(year, per_tile, month=None):
+    (start, stop), period = acquisition_window(year, month)
     params = {
         "collections": "sentinel-2-l2a", "bbox": ",".join(map(str, LIWA)),
         "datetime": f"{start}T00:00:00Z/{stop}T00:00:00Z", "limit": 100,
@@ -149,9 +158,9 @@ def search_scenes(year, per_tile):
             dates.add(date)
             if len(dates) == per_tile:
                 break
-        print(f"{year} {tile}: {', '.join(sorted(dates))}", flush=True)
+        print(f"{period} {tile}: {', '.join(sorted(dates))}", flush=True)
     if not selected:
-        raise ValueError(f"Earth Search returned no offset-adjusted Sentinel-2 COGs for {year} in Liwa.")
+        raise ValueError(f"Earth Search returned no offset-adjusted Sentinel-2 COGs for {period} in Liwa.")
     return selected
 
 
@@ -201,7 +210,7 @@ def worldcover(target):
     return landcover
 
 
-def earth_search(output, years, resolution, per_tile):
+def earth_search(output, years, resolution, per_tile, month=None):
     target = grid(resolution)
     output.mkdir(parents=True, exist_ok=True)
     landcover = worldcover(target)
@@ -210,9 +219,9 @@ def earth_search(output, years, resolution, per_tile):
                                 transform=target["transform"], invert=True)
     landcover[~within_liwa] = 0
     for year in years:
-        start, stop = season(year)
-        items = search_scenes(year, per_tile)
-        print(f"Reading {len(items)} Sentinel-2 scenes for {year}", flush=True)
+        (start, stop), period = acquisition_window(year, month)
+        items = search_scenes(year, per_tile, month)
+        print(f"Reading {len(items)} Sentinel-2 scenes for {period}", flush=True)
         with ThreadPoolExecutor(max_workers=4) as pool:
             scenes = list(pool.map(lambda item: stac_scene(item, target), items))
         with warnings.catch_warnings():
@@ -222,7 +231,7 @@ def earth_search(output, years, resolution, per_tile):
                                   for i in range(len(BANDS))])
         del scenes
         composite[:, ~within_liwa] = np.nan
-        path = output / f"liwa-stac-{year}.tif"
+        path = output / f"liwa-stac-{period}.tif"
         temporary = path.with_suffix(".working.tif")
         with rasterio.open(temporary, "w", **target, count=len(STACK), dtype="float32",
                            driver="GTiff", nodata=NODATA, compress="deflate", tiled=True) as dst:
@@ -250,19 +259,25 @@ def main():
     soil.add_argument("--output", type=Path, default=Path("data/raw/ead-liwa-0-50cm.geojson"))
     gee = actions.add_parser("gee", help="Export seasonal composites from Earth Engine to Drive")
     gee.add_argument("--project", required=True)
-    gee.add_argument("--years", type=int, nargs="+", default=YEARS)
     stac = actions.add_parser("stac", help="Download Sentinel-2 without an Earth Engine login")
     stac.add_argument("--output", type=Path, default=Path("data/raw"))
-    stac.add_argument("--years", type=int, nargs="+", default=YEARS)
     stac.add_argument("--resolution", type=int, default=60, choices=(60, 80, 100))
     stac.add_argument("--per-tile", type=int, default=2, choices=(1, 2, 3))
+    for imagery in (gee, stac):
+        imagery.add_argument("--years", type=int, nargs="+")
+        imagery.add_argument("--month", type=int, metavar="MONTH", choices=range(1, 13),
+                             help="Acquire only this calendar month (requires a single --years value)")
     args = parser.parse_args()
     if args.action == "soil":
         download_soil(args.output)
-    elif args.action == "gee":
-        earth_engine(args.project, args.years)
+        return
+    if args.month is not None and len(args.years or ()) != 1:
+        parser.error("--month requires a single --years value")
+    years = args.years or YEARS
+    if args.action == "gee":
+        earth_engine(args.project, years, args.month)
     else:
-        earth_search(args.output, args.years, args.resolution, args.per_tile)
+        earth_search(args.output, years, args.resolution, args.per_tile, args.month)
 
 
 if __name__ == "__main__":

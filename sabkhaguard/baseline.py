@@ -1,10 +1,11 @@
-"""Generate Liwa screening indices or train a spatially evaluated Random Forest."""
+"""Generate Liwa screening indices and evaluate Random Forest or U-Net."""
 
 import argparse
 import csv
 import json
 from datetime import date
 from pathlib import Path
+from shutil import copyfile
 
 import joblib
 import numpy as np
@@ -27,6 +28,7 @@ CLASS_NAMES = {1: "low", 2: "moderate", 3: "high"}
 BLOCK_METRES = 5000
 BUFFER_METRES = 1000
 SEED = 42
+DEFAULT_EPOCHS = 30
 # Published EAD/AD-SDI ordinal categories, including the 2–<4 and 8–<16 intervals.
 EAD_CLASSES = {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}
 FIELD_COLUMNS = ("sample_id", "farm_id", "longitude", "latitude", "sampled_on",
@@ -85,7 +87,7 @@ def spatial_groups(coordinates):
     return np.unique(squares, axis=0, return_inverse=True)
 
 
-def mapped_samples(src, valid, path, binary):
+def mapped_raster(src, path):
     # Allocate a single integer to each source polygon, including its multipart geometries.
     polygon_ids = {}
     labels = {}
@@ -103,6 +105,11 @@ def mapped_samples(src, valid, path, binary):
     options = {"out_shape": src.shape, "transform": src.transform, "dtype": "int32"}
     owner = rasterize(shapes, **options)
     overlaps = rasterize(((geom, 1) for geom, _ in shapes), **options, merge_alg=MergeAlg.add)
+    return owner, overlaps, labels
+
+
+def mapped_samples(src, valid, path, binary):
+    owner, overlaps, labels = mapped_raster(src, path)
     rows, cols = np.nonzero(valid & (owner > 0) & (overlaps == 1))
     coordinates = raster_coordinates(src, rows, cols)
     _, groups = spatial_groups(coordinates)
@@ -218,7 +225,7 @@ def scores(truth, prediction, classes):
     }
 
 
-def write_raster(path, src, values, names, nodata, tags):
+def write_raster(path, src, values, names, nodata, tags, colormap=None):
     profile = {"driver": "GTiff", "width": src.width, "height": src.height,
                "crs": src.crs, "transform": src.transform, "count": len(values),
                "dtype": values.dtype, "nodata": nodata, "compress": "deflate", "tiled": True}
@@ -226,9 +233,24 @@ def write_raster(path, src, values, names, nodata, tags):
         dst.write(values)
         dst.descriptions = names
         dst.update_tags(**tags)
-        if names[0] == "class_code":
-            dst.write_colormap(1, {0: (0, 0, 0, 0), 1: (26, 152, 80, 255),
-                                   2: (254, 224, 139, 255), 3: (215, 48, 39, 255)})
+        if colormap is None and names[0] == "class_code":
+            colormap = {0: (0, 0, 0, 0), 1: (26, 152, 80, 255),
+                        2: (254, 224, 139, 255), 3: (215, 48, 39, 255)}
+        if colormap is not None:
+            dst.write_colormap(1, colormap)
+
+
+def fit_random_forest(cube, valid, rows, cols, labels):
+    forest = RandomForestClassifier(n_estimators=300, min_samples_leaf=3,
+                                    class_weight="balanced_subsample", n_jobs=-1, random_state=SEED)
+    forest.fit(cube[:, rows, cols].T, labels)
+    risk = np.zeros(valid.shape, dtype="uint8")
+    target = np.flatnonzero(valid)
+    inputs = cube.reshape(len(FEATURES), -1)
+    for start in range(0, len(target), 50_000):
+        pixels = target[start:start + 50_000]
+        risk.flat[pixels] = forest.predict(inputs[:, pixels].T)
+    return risk, forest
 
 
 def train(args, src, cube, valid):
@@ -243,12 +265,8 @@ def train(args, src, cube, valid):
         label_source = "EAD mapped soil survey polygons (weak labels)"
     rows, cols, coordinates, entities, labels = sample
     train_rows, test_rows, test_blocks = holdout(coordinates, entities, labels, class_ids)
-    x = cube[:, rows, cols].T
-    forest = RandomForestClassifier(n_estimators=300, min_samples_leaf=3,
-                                    class_weight="balanced_subsample", n_jobs=-1, random_state=SEED)
-    forest.fit(x[train_rows], labels[train_rows])
-
-    report = {
+    training = rows[train_rows], cols[train_rows], labels[train_rows]
+    common = {
         "imagery": str(args.imagery), "labels": str(args.labels), "label_source": label_source,
         "seed": SEED, "block_metres": BLOCK_METRES, "buffer_metres": BUFFER_METRES,
         "class_codes": {code: CLASS_NAMES[code] for code in class_ids},
@@ -260,46 +278,80 @@ def train(args, src, cube, valid):
         "entity_counts": {name: len(set(entities[ids]))
                           for name, ids in {"train": train_rows, "holdout": test_rows}.items()},
     }
-    holdout_metrics = scores(labels[test_rows], forest.predict(x[test_rows]), class_ids)
     if field:
-        report["season"] = season(args.year)
-        report["depth_cm"] = [0, args.depth_bottom]
-        report["field_holdout_metrics"] = holdout_metrics
+        common["season"] = season(args.year)
+        common["depth_cm"] = [0, args.depth_bottom]
     else:
-        report["mapped_holdout_metrics"] = holdout_metrics
-        report["interpretation"] = "Scores measure agreement with historical EAD mapped categories. Field validation unavailable."
+        common["interpretation"] = "Scores measure agreement with historical EAD mapped categories. Field validation unavailable."
 
-    name = "rf_field_salinity" if field else "rf_ead_experiment"
-    risk = np.zeros(src.shape, dtype="uint8")
-    target = np.flatnonzero(valid)
-    inputs = cube.reshape(len(FEATURES), -1)
-    for start in range(0, len(target), 50_000):
-        pixels = target[start:start + 50_000]
-        risk.flat[pixels] = forest.predict(inputs[:, pixels].T)
-    write_raster(args.output / f"{name}.tif", src, risk[None], ("class_code",), 0,
-                 {"label_source": label_source, "class_codes": json.dumps(report["class_codes"])})
-    joblib.dump({"model": forest, "features": FEATURES, "class_codes": report["class_codes"],
-                 "label_source": label_source}, args.output / f"{name}.joblib", compress=3)
-    write_json(args.output / f"{name}.json", report)
-    print(json.dumps(report, indent=2), flush=True)
+    metrics_key = "field_holdout_metrics" if field else "mapped_holdout_metrics"
+    suffix = "field_salinity" if field else "ead_experiment"
+    algorithms = ("rf", "unet") if args.model == "compare" else (args.model,)
+    comparison = {}
+    for algorithm in algorithms:
+        name = f"{algorithm}_{suffix}"
+        output = args.output / name
+        metadata = {"features": FEATURES, "class_codes": common["class_codes"],
+                    "label_source": label_source}
+        report = {**common, "algorithm": algorithm}
+        if algorithm == "rf":
+            risk, model = fit_random_forest(cube, valid, *training)
+            joblib.dump({**metadata, "model": model}, output.with_suffix(".joblib"), compress=3)
+        else:
+            import torch
+
+            from .unet import train_unet
+
+            risk, checkpoint, settings = train_unet(cube, valid, src.transform, *training, class_ids,
+                                                    BLOCK_METRES, SEED, args.epochs)
+            report["training"] = settings
+            torch.save({**metadata, **checkpoint, "block_metres": BLOCK_METRES}, output.with_suffix(".pt"))
+
+        map_path = output.with_suffix(".tif")
+        report[metrics_key] = scores(labels[test_rows], risk[rows[test_rows], cols[test_rows]], class_ids)
+        write_raster(map_path, src, risk[None], ("class_code",), 0,
+                     {"label_source": label_source, "class_codes": json.dumps(common["class_codes"]),
+                      "algorithm": algorithm})
+        report_path = output.with_suffix(".json")
+        write_json(report_path, report)
+        comparison[algorithm] = {"metrics": report[metrics_key], "report": report_path.name,
+                                 "map": map_path.name}
+        print(json.dumps(report, indent=2), flush=True)
+
+    if args.model == "compare":
+        selected = max(algorithms, key=lambda name: (comparison[name]["metrics"]["macro_f1"],
+                                                      comparison[name]["metrics"]["macro_iou"], name == "rf"))
+        selected_map = args.output / f"step1_{suffix}_selected.tif"
+        copyfile(args.output / comparison[selected]["map"], selected_map)
+        comparison_path = args.output / f"step1_{suffix}_comparison.json"
+        write_json(comparison_path, {**common, "metric_scope": metrics_key, "models": comparison,
+                                    "selection_rule": "Highest holdout macro F1, then macro IoU, then Random Forest on a tie.",
+                                    "selected_model": selected, "selected_map": selected_map.name,
+                                    "selection_note": "Provisional selection on this holdout. Independent evaluation is still needed."})
+        print(f"Selected {selected}. Saved {selected_map} and {comparison_path}.", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="action", required=True)
     screening = modes.add_parser("screen", help="Export NDVI, NDMI and SI1 screening layers")
-    mapped = modes.add_parser("mapped", help="Fit an experimental RF to EAD mapped categories")
-    field = modes.add_parser("field", help="Fit and evaluate RF using measured soil ECe")
+    mapped = modes.add_parser("mapped", help="Fit experimental models to EAD mapped categories")
+    field = modes.add_parser("field", help="Fit and evaluate models using measured soil ECe")
     for mode in (screening, mapped, field):
         mode.add_argument("--imagery", type=Path, required=True)
         mode.add_argument("--output", type=Path, required=True)
         mode.add_argument("--farm-mask", type=Path, help="WGS84 GeoJSON farm polygons")
+    for mode in (mapped, field):
+        mode.add_argument("--model", choices=("rf", "unet", "compare"), default="rf")
+        mode.add_argument("--epochs", type=int, default=DEFAULT_EPOCHS, help="U-Net training epochs")
     mapped.add_argument("--labels", type=Path, default=Path("data/raw/ead-liwa-0-50cm.geojson"))
     mapped.add_argument("--binary", action="store_true", help="Fit to low and high mapped classes only")
     field.add_argument("--labels", type=Path, required=True)
     field.add_argument("--year", type=int, required=True)
     field.add_argument("--depth-bottom", type=int, choices=(25, 50), default=25)
     args = parser.parse_args()
+    if getattr(args, "epochs", 1) < 1:
+        parser.error("--epochs must be positive")
 
     try:
         with rasterio.open(args.imagery) as src:

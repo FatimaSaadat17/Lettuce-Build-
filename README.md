@@ -1,19 +1,19 @@
 # SabkhaGuard Vision
 
-SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricultural stress in the Liwa Crescent, Al Dhafra, UAE. This repository implements the imagery, soil-data acquisition and first Random Forest baseline for section 12, step 1 of the project plan.
+SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricultural stress in the Liwa Crescent, Al Dhafra, UAE. This repository implements imagery and soil-data acquisition, Random Forest and U-Net training, and model comparison and map export for section 12, step 1 of the project plan.
 
 ## First Liwa run
 
 - Downloaded and processed 12 Sentinel-2 scenes for each January–March season from 2024 to 2026. The local run used Earth Search at 60 m because Earth Engine credentials were unavailable. The Earth Engine export workflow is included below.
-- Downloaded 134 public EAD soil salinity polygons. The 2026 Random Forest trained on 158 pixels from 13 mapped polygons and reserved 11 geographically separated pixels from five other polygons. It produced low and high mapped-class predictions across 20,972 candidate agricultural pixels.
-- A validated three-class map and a Random Forest–U-Net comparison require dated, georeferenced soil measurements. The public polygon layer has just one moderate-class polygon, which cannot represent both sides of the geographic split.
+- Downloaded 134 public EAD soil salinity polygons. Both models trained on the same 158 labeled pixels from 13 polygons and were evaluated on the same 11 geographically separated pixels from five other polygons. Random Forest led the comparison and was exported as the selected low/high prototype map across 20,972 candidate agricultural pixels.
+- A field-validated three-class map remains pending on dated, georeferenced soil measurements. The public layer has one polygon in the prototype’s moderate class, which cannot represent both sides of a geographic split.
 
 ## Data sources
 
 | Input | Dataset and coverage | How it is used |
 | --- | --- | --- |
 | Satellite imagery | Copernicus Sentinel-2 Level-2A surface reflectance. January–March composites for 2024, 2025 and 2026. [Google Earth Engine catalogue](https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED) · [Earth Search download](https://github.com/Element84/earth-search/blob/main/docs/collections/sentinel-2-l2a.md) | Blue, green, red, near infrared and two shortwave infrared bands. |
-| Soil salinity polygons | Environment Agency – Abu Dhabi (EAD), `SoilSalinity0_50cm`, Abu Dhabi Spatial Data Infrastructure layer 181. The Liwa query returns 134 intersecting polygons. [Layer metadata and query](https://arcgis.sdi.abudhabi.ae/agspublish/rest/services/OpenData/ADSDI_OpenData/MapServer/181) | Historical mapped categories for a weak-label Random Forest experiment. Metadata describes conversion from measured soil EC (1:1) to estimated ECe. The public records lack measurement coordinates, sample dates and validation metadata. |
+| Soil salinity polygons | Environment Agency – Abu Dhabi (EAD), `SoilSalinity0_50cm`, Abu Dhabi Spatial Data Infrastructure layer 181. The Liwa query returns 134 intersecting polygons. [Layer metadata and query](https://arcgis.sdi.abudhabi.ae/agspublish/rest/services/OpenData/ADSDI_OpenData/MapServer/181) | Historical mapped categories for the Random Forest and U-Net experiments. Metadata describes conversion from measured soil EC (1:1) to estimated ECe. The public records lack measurement coordinates, sample dates and validation metadata. |
 | Field measurements | EAD lists **Soil Sampling Locations** and **Soil Salinity and Sodium Hazard 0–25 cm Depth Layer Farm Areas**. The management plan documents the farm survey. A downloadable export of dated, georeferenced Liwa ECe measurements has yet to be verified. [EAD soil catalogue](https://edp.ead.ae/map/Catalogue/SOIL) · [EAD Soil Salinity Management Plan](https://ead.gov.ae/-/media/Project/EAD/EAD/Documents/Resources/Soil-Salinity-Management-Plan.pdf) | Needed to train and independently evaluate the field-measurement baseline and compare it with U-Net. |
 | Candidate agricultural pixels | ESA WorldCover 2021 v200 cropland (40) and tree cover (10). Tree cover helps include date-palm groves and can also include nonfarm trees. [ESA WorldCover product manual](https://worldcover2021.esa.int/data/docs/WorldCover_PUM_V2.0.pdf) | Approximate mask. Use `--farm-mask` with verified WGS84 farm polygons for a farm-specific result. |
 
@@ -38,7 +38,29 @@ python -m pip install -r requirements.txt
 python -m sabkhaguard.datasets soil
 ```
 
-### Get satellite imagery from Earth Engine
+### Check one month of imagery against the soil labels
+
+Run the coverage check before acquiring a multi-year archive for a new study area or survey. This pilot used February 2026 Sentinel-2 imagery from Earth Search and the public EAD 0–50 cm salinity polygons. The three seasonal composites in the first run were acquired earlier.
+
+```bash
+python -m sabkhaguard.datasets stac --years 2026 --month 2
+python -m sabkhaguard.coverage --imagery data/raw/liwa-stac-2026-02.tif \
+  --output outputs/coverage-2026-02
+```
+
+The geographic overlay uses pixel centers on the 60 m imagery grid. All 20,972 candidate agricultural pixels had usable imagery and exactly one mapped EAD label. That includes 2,787 WorldCover cropland pixels and 18,185 tree-cover pixels. WorldCover is an agricultural proxy. Pass `--farm-mask` with verified farm boundaries for a farm-specific audit.
+
+| Mapped class | Pixels with usable imagery | Distinct EAD polygons |
+| --- | ---: | ---: |
+| Low | 3,197 | 12 |
+| Moderate | 17,754 | 1 |
+| High | 21 | 6 |
+
+One moderate polygon accounts for about 85% of the labeled pixels, and the high class has only 21 pixels. The 134 public polygons lack sample dates, so their temporal alignment with Sentinel-2 is unknown. The public layer supports a geographic overlay and an exploratory two-class experiment. A three-class field evaluation requires dated soil ECe measurements distributed across farms and classes.
+
+The audit saves `label_coverage.json` and a color-coded `label_coverage.tif` in `outputs/coverage-2026-02/`. In a GIS, place the coverage GeoTIFF over the monthly Sentinel-2 composite. Green, amber and red show low, moderate and high mapped classes. Gray shows missing labels, purple shows overlapping labels, and blue shows areas without usable imagery.
+
+### Reproduce the seasonal imagery archive
 
 Enable Earth Engine for a Google Cloud project you can use. Authenticate, start the exports and download the three GeoTIFFs from the `SabkhaGuard` folder in Google Drive into `data/raw/`. [Earth Engine authentication guide](https://developers.google.com/earth-engine/guides/auth)
 
@@ -47,13 +69,15 @@ earthengine authenticate
 python -m sabkhaguard.datasets gee --project YOUR_GOOGLE_CLOUD_PROJECT
 ```
 
+To export a single month in Earth Engine, add `--years 2026 --month 2`. Download `liwa-gee-2026-02.tif` and pass that file to the coverage command.
+
 To download the public Copernicus data without an Earth Engine account, use Earth Search. Each annual GeoTIFF has a JSON manifest with its scene IDs and dates.
 
 ```bash
 python -m sabkhaguard.datasets stac
 ```
 
-### Produce screening layers and fit the experimental model
+### Produce screening layers and compare the experimental models
 
 The examples use the Earth Search export. For an Earth Engine export, set `imagery` to `data/raw/liwa-gee-2026.tif`.
 
@@ -62,29 +86,38 @@ imagery=data/raw/liwa-stac-2026.tif
 for year in 2024 2025 2026; do
   python -m sabkhaguard.baseline screen --imagery "data/raw/liwa-stac-$year.tif" --output "outputs/$year"
 done
-python -m sabkhaguard.baseline mapped --imagery "$imagery" --binary --output outputs/2026
+python -m sabkhaguard.baseline mapped --imagery "$imagery" --binary --model compare --output outputs/2026
 ```
 
-- `liwa_screening_indices.tif` contains NDVI, NDMI and SI1 over the candidate agriculture mask.
-- The mapped dataset contains 19 non-saline polygons, one slightly saline polygon, 13 strongly saline polygons and 101 very strongly saline polygons. The single moderate-class polygon cannot support an independent geographic evaluation. `--binary` fits the two represented extremes and saves `rf_ead_experiment.joblib`, a class GeoTIFF and a JSON report. The `mapped_holdout_metrics` section reports agreement with historical mapped classes alongside the spatial split and sample counts.
+Both models use the same nine spectral features and labeled pixels. U-Net also reads the surrounding imagery and an observation mask in 128 × 128 patches. Patch context stays within each 5 km geographic block so imagery from a held-out block cannot enter a training patch. Unlabeled pixels and padding are ignored by the loss. The 2026 run used ten training patches and 30 epochs. [U-Net paper](https://arxiv.org/abs/1505.04597)
+
+| Output in `outputs/2026/` | Contents |
+| --- | --- |
+| `liwa_screening_indices.tif` | NDVI, NDMI and SI1 over the candidate agriculture mask |
+| `rf_ead_experiment.joblib` and `unet_ead_experiment.pt` | Trained estimators, including channel normalization for U-Net |
+| `rf_ead_experiment.tif` and `unet_ead_experiment.tif` | Each model’s low/high predictions |
+| `rf_ead_experiment.json` and `unet_ead_experiment.json` | Per-class precision, recall, F1, IoU and confusion matrices |
+| `step1_ead_experiment_comparison.json` and `step1_ead_experiment_selected.tif` | Shared holdout results, selection and selected prototype map |
+
+The mapped dataset contains 19 non-saline polygons, one slightly saline polygon, 13 strongly saline polygons and 101 very strongly saline polygons. `--binary` groups the mapped labels into low and high and excludes the single polygon in the prototype’s moderate class. To run one model, use `--model rf` or `--model unet`.
 
 ### 2026 mapped holdout results
 
-The model matched the EAD map for all 11 held-out pixels from five polygons. Macro F1 and macro IoU were both 1.00. The small holdout, especially the three high-class pixels, limits what this result says about performance on other farms. Field accuracy remains unknown.
+| Model | EAD map agreement | Macro F1 | Macro IoU | Low pixels matched | High pixels matched |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Random Forest | 11/11 (100%) | 1.000 | 1.000 | 8/8 | 3/3 |
+| U-Net | 8/11 (72.7%) | 0.718 | 0.563 | 5/8 | 3/3 |
 
-| EAD class | Predicted low | Predicted high | Precision | Recall | F1 | IoU |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Low | 8 | 0 | 1.00 | 1.00 | 1.00 | 1.00 |
-| High | 0 | 3 | 1.00 | 1.00 | 1.00 | 1.00 |
+Model selection uses macro F1, then macro IoU, then Random Forest on a tie. The same small holdout was used for selection, so the results are exploratory. The scores measure agreement with the historical EAD map. Field accuracy and performance on other farms remain unknown.
 
-### Train the three-class model on measured ECe
+### Compare three-class models on measured ECe
 
 Use the [field CSV template](data/field-salinity-template.csv). Request or obtain Liwa farm sample IDs, farm IDs, longitude and latitude in WGS84, dates, sampling depths and saturated-paste electrical conductivity (`ECe`, in dS/m) with its measurement method. Use a survey date that overlaps an imagery season. The classifier accepts 0–25 cm by default or 0–50 cm with `--depth-bottom 50`. The imagery and measurement interval in the example is January 1 to March 31, 2026. Electric conductivity from groundwater and other soil extraction methods needs its own schema and method-specific interpretation.
 
 ```bash
 python -m sabkhaguard.baseline field \
   --imagery data/raw/liwa-stac-2026.tif \
-  --labels data/raw/liwa-field-ece.csv --year 2026 --output outputs/field-2026
+  --labels data/raw/liwa-field-ece.csv --year 2026 --model compare --output outputs/field-2026
 ```
 
-The project groups ECe into low (`<4 dS/m`), moderate (`4–<16 dS/m`) and high (`≥16 dS/m`). These are prototype class boundaries derived by grouping the survey intervals. The evaluation holds out 5 km blocks, excludes shared farms and removes training samples within 1 km of held-out samples. Every class must appear in both sets. The outputs are a model file, a GeoTIFF with class codes `1` (low), `2` (moderate), `3` (high) and `0` (no data), and a JSON report with precision, recall, F1, IoU and a confusion matrix. Metrics evaluate sampled pixels at the chosen depth. Reuse the held-out geography when comparing with U-Net.
+The project groups ECe into low (`<4 dS/m`), moderate (`4–<16 dS/m`) and high (`≥16 dS/m`). These are prototype class boundaries derived by grouping the survey intervals. The evaluation holds out 5 km blocks, excludes shared farms and removes training samples within 1 km of held-out samples. Every class must appear in both sets. The field comparison uses the same held-out geography for both models and exports `step1_field_salinity_selected.tif` with codes `1` (low), `2` (moderate), `3` (high) and `0` (no data). Field metrics evaluate sampled pixels at the chosen depth.
