@@ -8,6 +8,16 @@ SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricu
 - Downloaded 134 public EAD soil salinity polygons. Both models trained on the same 158 labeled pixels from 13 polygons and were evaluated on the same 11 geographically separated pixels from five other polygons. Random Forest led the comparison and was exported as the selected low/high prototype map across 20,972 candidate agricultural pixels.
 - A field-validated three-class map remains pending on dated, georeferenced soil measurements. The public layer has one polygon in the prototype’s moderate class, which cannot represent both sides of a geographic split.
 
+## Local dashboard preview
+
+After installing `requirements.txt` and producing the February coverage audit and 2026 model comparison, prepare the dashboard and open [dashboard/index.html](dashboard/index.html) in a browser.
+
+```bash
+python -m sabkhaguard.dashboard
+```
+
+The local preview uses the existing rasters and reports under `outputs/`. Switch between EAD coverage, Random Forest, and U-Net on the map, then compare their held-out scores below. The generated assets stay under `dashboard/generated/` and can be rebuilt when the source results change.
+
 ## Data sources
 
 | Input | Dataset and coverage | How it is used |

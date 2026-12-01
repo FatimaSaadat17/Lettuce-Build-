@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore Sentinel-2 imagery, soil label coverage and model results for the Liwa Crescent.">
+  <title>Liwa Salinity Dashboard · SabkhaGuard Vision</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="generated/data.js" defer></script>
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame topbar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SabkhaGuard <strong>Vision</strong></span></div>
+      <nav aria-label="Dashboard sections"><a href="#map">Map</a><a href="#models">Model comparison</a></nav>
+    </div>
+  </header>
+  <main class="frame">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="location">Al Dhafra, Abu Dhabi</p>
+        <h1 id="title">Liwa salinity dashboard</h1>
+        <p class="subtitle">Explore satellite imagery, soil label coverage, and the first model results for the Liwa Crescent.</p>
+      </div>
+      <span class="pill status">Exploratory</span>
+    </section>
+
+    <p class="notice" id="unavailable" role="status">Preparing the dashboard data…</p>
+
+    <div id="dashboard" hidden>
+      <dl class="stats" aria-label="Site overview">
+        <div><dt>Candidate farm pixels</dt><dd id="stat-pixels">—</dd></div>
+        <div><dt>Mapped label coverage</dt><dd id="stat-coverage">—</dd></div>
+        <div><dt>Sentinel‑2 scenes</dt><dd id="stat-scenes">—</dd></div>
+        <div><dt>Held-out test pixels</dt><dd id="stat-holdout">—</dd></div>
+      </dl>
+
+      <div class="workbench" id="map">
+        <section class="panel map-panel" aria-labelledby="map-title">
+          <div class="map-header">
+            <div><h2 id="map-title">Liwa Crescent</h2><p id="map-period">Sentinel‑2</p></div>
+            <div class="layers" role="group" aria-label="Map layer">
+              <button type="button" data-layer="coverage" aria-pressed="true">EAD labels</button>
+              <button type="button" data-layer="rf" aria-pressed="false">Random Forest</button>
+              <button type="button" data-layer="unet" aria-pressed="false">U‑Net</button>
+            </div>
+          </div>
+          <div id="viewport" class="viewport" tabindex="0" aria-label="Satellite map. Drag or use arrow keys to pan after zooming.">
+            <div id="plane" class="map-plane">
+              <img src="generated/satellite.jpg" alt="Sentinel‑2 natural-color satellite imagery of the Liwa Crescent" draggable="false">
+              <img id="overlay" src="generated/coverage.png" alt="Historical EAD mapped soil salinity over candidate farmland" draggable="false">
+            </div>
+            <div class="map-controls" role="group" aria-label="Map zoom">
+              <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+              <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+              <button id="reset" type="button" aria-label="Reset map view" title="Reset map view">↺</button>
+            </div>
+            <div class="scale" aria-hidden="true"><span id="scale-label"></span><i id="scale-bar"></i></div>
+          </div>
+          <div class="map-foot"><span id="map-note"></span><span id="resolution"></span></div>
+        </section>
+
+        <aside class="panel legend-panel" aria-labelledby="legend-title">
+          <div><h2 id="legend-title">Mapped soil labels</h2><p id="legend-caption"></p></div>
+          <ul id="legend" class="legend" aria-live="polite"></ul>
+          <div class="field-note"><strong>Field data gap</strong><p>The public EAD polygons have no sampling dates. A single moderate-class polygon covers most candidate farmland.</p></div>
+        </aside>
+      </div>
+
+      <section class="panel models-panel" id="models" aria-labelledby="models-title">
+        <div class="models-header"><div><h2 id="models-title">Model comparison</h2><p id="test-note"></p></div></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Model</th><th scope="col">Map agreement</th><th scope="col">Macro F1</th><th scope="col">Macro IoU</th></tr></thead>
+            <tbody id="model-rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>Sources<a id="source-ead">Environment Agency – Abu Dhabi</a><a href="https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED">Copernicus Sentinel‑2</a><a href="https://esa-worldcover.org/en">ESA WorldCover</a></footer>
+    </div>
+  </main>
+</body>
+</html>
