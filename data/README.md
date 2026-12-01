@@ -6,15 +6,15 @@ The [Liwa data release](https://github.com/FatimaSaadat17/Lettuce-Build-/release
 | --- | --- |
 | [training_features.npz](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/training_features.npz) | Prepared spectral features, EAD labels, geographic split, and pixel indices |
 | [multiyear_comparison.json](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/multiyear_comparison.json) | Training windows, sample counts, geographic split, model metrics, and confusion matrices |
-| [sabkhaguard-liwa-data-v1.zip](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/sabkhaguard-liwa-data-v1.zip) | Aligned Sentinel‑2 GeoTIFFs and scene manifests, catalog inventory, EAD GeoJSON, prepared features, model weights and predictions, coverage audit, and ready-to-view dashboard assets |
-| [SHA256SUMS.txt](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/SHA256SUMS.txt) | SHA‑256 hashes for verifying the downloads |
+| [Full bundle parts and manifest](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/tag/liwa-data-v1) | Aligned Sentinel‑2 GeoTIFFs and scene manifests, catalog inventory, EAD GeoJSON, prepared features, model weights and predictions, coverage audit, and ready-to-view dashboard assets |
+| [SHA256SUMS.txt](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/SHA256SUMS.txt) | SHA‑256 hashes for the standalone files and assembled ZIP |
 
 ## Start with the full bundle
 
-Clone the repository using Git or download the source ZIP from the release page. Open a terminal in the repository root, place `sabkhaguard-liwa-data-v1.zip` there, and extract it with Python 3.11 or newer.
+Clone the repository using Git or extract the source ZIP from the release page. Open a terminal in the repository root and run the downloader with Python 3.11 or newer. It uses the standard library and checks the SHA‑256 of every part and the assembled ZIP before extracting.
 
 ```bash
-python -m zipfile -e sabkhaguard-liwa-data-v1.zip .
+python -m sabkhaguard.download_data
 ```
 
 The archive places files in the folders already expected by the code. Open `dashboard/index.html` to view the existing results. To install dependencies and regenerate the dashboard assets, use the commands below.
@@ -28,7 +28,7 @@ python -m sabkhaguard.dashboard
 
 On Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`. To rerun preprocessing, training or the label coverage audit, use the commands in the [project README](../README.md).
 
-On macOS, run `shasum -a 256 sabkhaguard-liwa-data-v1.zip` and compare the result with the archive entry in `SHA256SUMS.txt`. On Windows PowerShell, use `Get-FileHash sabkhaguard-liwa-data-v1.zip -Algorithm SHA256`.
+For standalone files, run `shasum -a 256 training_features.npz` on macOS or `Get-FileHash training_features.npz -Algorithm SHA256` in PowerShell and compare the result with `SHA256SUMS.txt`.
 
 ## Work with the compact training dataset
 

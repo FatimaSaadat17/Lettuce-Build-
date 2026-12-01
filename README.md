@@ -5,9 +5,9 @@ SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricu
 ## Download the dataset
 
 - [Prepared training features, about 900 KB](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/training_features.npz) for working with the 30,940 seasonal observations and the fixed spatial holdout.
-- [Full project data bundle, about 452 MB](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/sabkhaguard-liwa-data-v1.zip) for the ten annual composites, the February basemap, the EAD polygons, trained models and dashboard assets.
+- [Full project data release, about 452 MB](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/tag/liwa-data-v1) for the ten annual composites, the February basemap, the EAD polygons, trained models and dashboard assets.
 
-Clone this repository, then extract the full bundle into its root so that `data/`, `outputs/`, and `dashboard/` merge with the existing folders. Open [dashboard/index.html](dashboard/index.html) to view the results, or follow the [dataset guide](data/README.md) to train a model or verify your download.
+Clone this repository, then run `python -m sabkhaguard.download_data` from the repository root with Python 3.11 or newer. It fetches and verifies the release pieces and installs the data in the expected folders. Open [dashboard/index.html](dashboard/index.html) to view the results, or follow the [dataset guide](data/README.md) to start training.
 
 ## First Liwa run
 
