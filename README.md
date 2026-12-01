@@ -78,7 +78,10 @@ After installing `requirements.txt` and producing the February coverage audit an
 python -m sabkhaguard.dashboard
 ```
 
-The preview uses the ten-year results when available and falls back to the earlier runs. It displays the pooled maps and Matplotlib plots of training and holdout macro F1 by training window, confusion matrices, U-Net training loss, and class support. Switch between EAD coverage, Random Forest, and U-Net on the map. The generated assets stay under `dashboard/generated/` and can be rebuilt when the source results change.
+- Start with the short guides to the historical EAD soil labels and the two satellite models.
+- Switch between the EAD soil map, Random Forest, and U-Net. The results show how many test squares each model matched and how many high-salinity squares it found.
+- Open Training plots for the detailed diagnostics. The preview uses the ten-year results when available and falls back to the earlier runs.
+- Run the Step 2 screen before preparing the dashboard to show the field-check section and download link for the verification worksheet.
 
 ## Data sources
 
@@ -193,3 +196,41 @@ python -m sabkhaguard.baseline field \
 ```
 
 The project groups ECe into low (`<4 dS/m`), moderate (`4–<16 dS/m`) and high (`≥16 dS/m`). These are prototype class boundaries derived by grouping the survey intervals. The evaluation holds out 5 km blocks, excludes shared farms and removes training samples within 1 km of held-out samples. Every class must appear in both sets. The field comparison uses the same held-out geography for both models and exports `step1_field_salinity_selected.tif` with codes `1` (low), `2` (moderate), `3` (high) and `0` (no data). Field metrics evaluate sampled pixels at the chosen depth.
+
+## Step 2 · Groundwater salinity and candidate plots
+
+The screen crosses the selected 2026 U-Net soil map with EAD's **Groundwater Salinity 2017** polygons and AD-SDI's agricultural plots. The groundwater layer was interpolated from total dissolved solids (TDS) sampled in 2016–2017. Agricultural designation and parcel IDs come from the AD-SDI `Plots` layer (`PRIMARYUSEENG=0`). [EAD groundwater layer](https://edp.ead.ae/server/rest/services/Enviroportal/Groundwater/MapServer/2) · [AD-SDI agricultural plot layer](https://arcgis.sdi.abudhabi.ae/agspublish/rest/services/Pub/Generic_Search/MapServer/10)
+
+The screen flags a parcel if at least one 60 m pixel center inside it has a high modeled soil class and falls in an EAD groundwater band starting at **4,000 mg/L TDS** or higher. FAO identifies measured water above 2,000 mg/L as having severe irrigation restrictions. EAD's 1,500–<4,000 mg/L band spans that threshold, so the screen marks those pixels separately. [FAO irrigation water quality guidelines](https://www.fao.org/4/t0234e/T0234E01.htm)
+
+| Liwa screening result | Count |
+| --- | ---: |
+| Agricultural plots assessed | 6,655 |
+| Plots without a modeled soil pixel | 3,602 |
+| Plots with modeled soil pixels, all low or moderate | 3,025 |
+| High modeled soil and historical groundwater band spanning 2,000 mg/L | 3 |
+| High modeled soil and historical groundwater band starting at 4,000 mg/L or higher | 25 |
+
+The historical groundwater map intersects all 6,655 plots. The 25 shortlisted plots contain 60 distinct pixels where both signals overlap, covering approximately 21.6 ha. Soil pixel counts use 60 m pixel centers and inherit the coverage of the selected soil map.
+
+EAD lists 147 monitoring wells in the study area. Eleven agricultural plots contain a public monitoring well, and all 25 shortlisted plots have zero listed wells inside their boundaries. The public points supply location and name. The nearest-well distance is measured from the parcel to the nearest listed well in the study area. Irrigation sources, current well TDS and measured soil salinity still require plot-level records before evaluating freshwater supplementation. [EAD monitoring wells layer](https://edp.ead.ae/server/rest/services/Enviroportal/Groundwater/MapServer/0)
+
+```bash
+python -m sabkhaguard.groundwater fetch
+python -m sabkhaguard.groundwater screen
+```
+
+`outputs/step2-groundwater/` contains the following files.
+
+- `all_plots.csv` and `all_plots.geojson` contain each parcel's status, soil pixel counts by class, groundwater bands intersecting its boundary, and proximity to the public monitoring network. Monitoring well fields are blank if the well layer is unavailable.
+- `candidate_plots.csv` and `candidate_plots.geojson` contain the ranked shortlist. Ranking uses the number of overlapping cells, then their share of modeled pixels in each parcel. `coordinate_basis` identifies whether the CSV location marks an overlap pixel center, a high-soil pixel center, or a representative interior point.
+- `plot_verification.csv` lists the 25 plots flagged by the map overlay and has fields for the irrigation source, well test, and soil test. The coordinates in `longitude` and `latitude` locate the modeled overlap. Enter actual sampling coordinates in the separate soil fields.
+- `overlap_preview.png`, `groundwater_tds_classes.tif`, `soil_groundwater_overlap.tif`, and `screening_summary.json` show the overlay and aggregate counts.
+
+### Verify the shortlisted plots
+
+- Share the plot IDs and boundaries with EAD or farm managers using the [draft records request](data/ead-verification-request.md). Keep a separate working copy of `plot_verification.csv` for the returned records.
+- **Irrigation source.** Record which source supplies each plot, the confirmation date, and a reference to the owner confirmation or operating record. For groundwater, record the supplying well ID. Note any additional wells or blended sources.
+- **Well salinity.** Ask for the latest dated test from the supplying well, with TDS in mg/L and water electrical conductivity (ECw) in dS/m if available. Record the sample point and report reference so a blended outlet or a nearby monitoring well can be distinguished from the supplying well.
+- **Soil salinity.** Ask for a lab report with saturated-paste electrical conductivity (ECe) in dS/m, the sample ID, date, coordinates, and depth. For additional soil samples, use one row per sample in the [field salinity template](data/field-salinity-template.csv), retaining the plot-to-farm link. EAD lists a research No Objection Certificate for new physical sampling. [FAO soil measurement guidance](https://www.fao.org/4/t0667e/t0667e05.htm) · [EAD research sampling guidance](https://www.ead.gov.ae/en/Research-Hub/No-Objection-Certificate)
+- **Update the screen.** Pass the working worksheet or [irrigation CSV](data/plot-irrigation-template.csv) to `python -m sabkhaguard.groundwater screen --irrigation-records PATH`. This reads the plot ID, water source, well ID, ISO sample date, and measured TDS. It prioritizes high-soil plots with reported groundwater use and a linked reading above 2,000 mg/L. The field worksheet retains the original map matches for follow-up, and the soil reports need separate review for recency and representativeness.

@@ -113,29 +113,36 @@ def inventory(start, stop, output):
     print(f"Saved {report['tile_products']:,} catalog products to {output}", flush=True)
 
 
-def download_soil(output):
+def download_arcgis_layer(layer, output, fields, where="1=1", batch_size=100):
     params = {
-        "where": "1=1",
+        "where": where,
         "geometry": ",".join(map(str, LIWA)),
         "geometryType": "esriGeometryEnvelope",
         "inSR": 4326,
     }
-    query = f"{EAD_LAYER}/query"
+    query = f"{layer}/query"
     object_ids = sorted(set(get_json(query, {**params, "returnIdsOnly": "true", "f": "json"})
                             .get("objectIds") or []))
-    features = []
-    for offset in range(0, len(object_ids), 100):
+    def fetch(offset):
         page = get_json(query, {
-            "objectIds": ",".join(map(str, object_ids[offset:offset + 100])),
+            "objectIds": ",".join(map(str, object_ids[offset:offset + batch_size])),
             "outSR": 4326, "returnGeometry": "true", "geometryPrecision": 6, "f": "geojson",
-            "outFields": "OBJECTID,CATEGORY,RATING,CREATEDON,VALIDATEDON,CAPTURESOURCE,CONFIDENCELEVEL",
+            "outFields": fields,
         })
-        features.extend(page["features"])
+        return page["features"]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        features = [feature for page in pool.map(fetch, range(0, len(object_ids), batch_size)) for feature in page]
     features.sort(key=lambda feature: feature["properties"]["OBJECTID"])
     if not object_ids or [f["properties"]["OBJECTID"] for f in features] != object_ids:
-        raise ValueError(f"Incomplete EAD download. Expected {len(object_ids)} distinct polygons.")
-    write_json(output, {"type": "FeatureCollection", "source": EAD_LAYER, "features": features})
-    print(f"Saved {len(features)} EAD polygons to {output}", flush=True)
+        raise ValueError(f"Incomplete download from {layer}. Expected {len(object_ids)} distinct features.")
+    write_json(output, {"type": "FeatureCollection", "source": layer, "features": features})
+    print(f"Saved {len(features)} features to {output}", flush=True)
+
+
+def download_soil(output):
+    download_arcgis_layer(EAD_LAYER, output,
+                          "OBJECTID,CATEGORY,RATING,CREATEDON,VALIDATEDON,CAPTURESOURCE,CONFIDENCELEVEL")
 
 
 def write_json(path, data):

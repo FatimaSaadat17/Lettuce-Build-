@@ -85,6 +85,9 @@ def prepare():
         "holdout_polygons": comparison["entity_counts"]["holdout"],
         "map": metadata, "layers": layers,
     }
+    verification_dir = ROOT / "outputs" / "step2-groundwater"
+    if (verification_dir / "plot_verification.csv").is_file():
+        data["verification"] = read_report(verification_dir / "screening_summary.json").get("verification")
     (destination / "data.js").write_text(f"window.liwaDashboard = {json.dumps(data)};\n", encoding="utf-8")
 
 

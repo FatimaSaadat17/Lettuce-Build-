@@ -13,7 +13,7 @@
   <header class="masthead">
     <div class="frame topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SabkhaGuard <strong>Vision</strong></span></div>
-      <nav aria-label="Dashboard sections"><a href="#map">Map</a><a href="#models">Models</a><a id="diagnostics-link" href="#diagnostics" hidden>Training plots</a></nav>
+      <nav aria-label="Dashboard sections"><a href="#map">Map</a><a href="#models">Models</a><a id="verification-link" href="#verification" hidden>Field checks</a><a id="diagnostics-link" href="#diagnostics" hidden>Training plots</a></nav>
     </div>
   </header>
   <main class="frame">
@@ -21,19 +21,37 @@
       <div>
         <p class="location">Al Dhafra, Abu Dhabi</p>
         <h1 id="title">Liwa salinity dashboard</h1>
-        <p class="subtitle">Explore satellite imagery, soil label coverage, and the first model results for the Liwa Crescent.</p>
       </div>
-      <span class="pill status">Exploratory</span>
     </section>
+
+    <div class="guide">
+      <section class="panel guide-card" aria-labelledby="labels-guide-title">
+        <h2 id="labels-guide-title">What are EAD soil labels?</h2>
+        <ul class="plain-list">
+          <li><strong>EAD</strong> stands for Environment Agency – Abu Dhabi.</li>
+          <li>EAD's historical soil survey assigns a salt level to each mapped area. We group these <strong>labels</strong> into low, moderate, and high.</li>
+          <li>One label can cover many map squares. The public map provides area categories, and current farm conditions still need soil tests.</li>
+        </ul>
+      </section>
+      <section class="panel guide-card" aria-labelledby="model-guide-title">
+        <h2 id="model-guide-title">What do the models do?</h2>
+        <ul class="plain-list">
+          <li>Both models learn which patterns in Sentinel‑2 satellite images match the historical EAD labels.</li>
+          <li><strong>Random Forest</strong> looks at satellite readings for one map square at a time.</li>
+          <li><strong>U‑Net</strong> uses readings from the square and the surrounding area.</li>
+          <li>Both predict <strong>low or high soil salinity risk</strong>. Moderate appears on the EAD map and was left out of training because only one moderate area was available.</li>
+        </ul>
+      </section>
+    </div>
 
     <p class="notice" id="unavailable" role="status">Preparing the dashboard data…</p>
 
     <div id="dashboard" hidden>
       <dl class="stats" aria-label="Site overview">
-        <div><dt>Candidate farm pixels</dt><dd id="stat-pixels">—</dd></div>
-        <div><dt>Mapped label coverage</dt><dd id="stat-coverage">—</dd></div>
-        <div><dt>Sentinel‑2 scenes</dt><dd id="stat-scenes">—</dd></div>
-        <div><dt>Held-out test pixels</dt><dd id="stat-holdout">—</dd></div>
+        <div><dt>Likely farmland map squares</dt><dd id="stat-pixels">—</dd></div>
+        <div><dt>Squares with one EAD label</dt><dd id="stat-coverage">—</dd></div>
+        <div><dt>Satellite images in basemap</dt><dd id="stat-scenes">—</dd></div>
+        <div><dt>Squares used for testing</dt><dd id="stat-holdout">—</dd></div>
       </dl>
 
       <div class="workbench" id="map">
@@ -41,7 +59,7 @@
           <div class="map-header">
             <div><h2 id="map-title">Liwa Crescent</h2><p id="map-period">Sentinel‑2</p></div>
             <div class="layers" role="group" aria-label="Map layer">
-              <button type="button" data-layer="coverage" aria-pressed="true">EAD labels</button>
+              <button type="button" data-layer="coverage" aria-pressed="true">EAD soil map</button>
               <button type="button" data-layer="rf" aria-pressed="false">Random Forest</button>
               <button type="button" data-layer="unet" aria-pressed="false">U‑Net</button>
             </div>
@@ -58,27 +76,44 @@
             </div>
             <div class="scale" aria-hidden="true"><span id="scale-label"></span><i id="scale-bar"></i></div>
           </div>
-          <div class="map-foot"><span id="map-note"></span><span id="resolution"></span></div>
+          <ul class="plain-list map-foot"><li id="map-note"></li><li id="resolution"></li></ul>
         </section>
 
         <aside class="panel legend-panel" aria-labelledby="legend-title">
-          <div><h2 id="legend-title">Mapped soil labels</h2><p id="legend-caption"></p></div>
+          <div><h2 id="legend-title">Mapped soil labels</h2><ul class="plain-list"><li id="legend-caption"></li></ul></div>
           <ul id="legend" class="legend" aria-live="polite"></ul>
-          <div class="field-note"><strong>Field data gap</strong><p>The public EAD polygons have no sampling dates. A single moderate-class polygon covers most candidate farmland.</p></div>
         </aside>
       </div>
 
       <section class="panel models-panel" id="models" aria-labelledby="models-title">
-        <div class="models-header"><div><h2 id="models-title">Model comparison</h2><p id="test-note"></p></div></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th scope="col">Model</th><th scope="col">Map agreement</th><th scope="col">Macro F1</th><th scope="col">Macro IoU</th></tr></thead>
-            <tbody id="model-rows"></tbody>
-          </table>
-        </div>
+        <h2 id="models-title">How did the models do?</h2>
+        <ul class="plain-list">
+          <li id="test-note"></li>
+          <li>These results show how often the models match the historical soil map. Accuracy on current farms still needs field testing.</li>
+        </ul>
+        <div class="model-results" id="model-results"></div>
+        <details class="metric-help">
+          <summary>What do the scores mean?</summary>
+          <ul class="plain-list">
+            <li><strong>Macro F1</strong> combines how often each class was correctly predicted and how often it was found. Each class counts equally.</li>
+            <li><strong>Macro IoU</strong> measures how closely the predicted and mapped areas overlap for each class, then averages those scores.</li>
+          </ul>
+        </details>
+      </section>
+      <section class="panel models-panel" id="verification" aria-labelledby="verification-title" hidden>
+        <h2 id="verification-title">Field checks for shortlisted plots</h2>
+        <ul class="plain-list">
+          <li id="verification-summary"></li>
+          <li id="verification-status"></li>
+          <li><strong>Irrigation source</strong> — confirm what water the plot uses and which well supplies it if it uses groundwater.</li>
+          <li><strong>Well salinity</strong> — record a recent test of the supplying well. Ask for total dissolved solids (TDS) and water electrical conductivity (ECw).</li>
+          <li><strong>Soil salinity</strong> — record a lab-tested soil sample with its GPS location, date, depth, and soil electrical conductivity (ECe).</li>
+          <li><a href="../outputs/step2-groundwater/plot_verification.csv" download>Download the field verification worksheet</a></li>
+        </ul>
       </section>
       <section class="panel models-panel" id="diagnostics" aria-labelledby="diagnostics-title" hidden>
-        <div class="models-header"><h2 id="diagnostics-title">Training diagnostics</h2><p id="training-summary"></p></div>
+        <h2 id="diagnostics-title">Training plots</h2>
+        <ul class="plain-list"><li id="training-summary"></li></ul>
         <div class="plots">
           <figure><figcaption>Training vs. holdout macro F1</figcaption><img src="generated/macro-f1.png" loading="lazy" alt="Training and holdout macro F1 for each model by training window"></figure>
           <figure><figcaption>Pooled-model holdout confusion matrices</figcaption><img src="generated/holdout-confusion.png" loading="lazy" alt="Counts and row percentages of predicted low and high classes for both pooled models"></figure>
@@ -86,7 +121,7 @@
           <figure><figcaption>Unique labeled locations by class</figcaption><img src="generated/label-support.png" loading="lazy" alt="Training and holdout pixel and polygon counts for the low and high classes, on a log scale"></figure>
         </div>
       </section>
-      <footer>Sources<a id="source-ead">Environment Agency – Abu Dhabi</a><a href="https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED">Copernicus Sentinel‑2</a><a href="https://esa-worldcover.org/en">ESA WorldCover</a></footer>
+      <footer><ul class="plain-list"><li><a id="source-ead">EAD historical soil map</a></li><li><a href="https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED">Copernicus Sentinel‑2</a></li><li><a href="https://esa-worldcover.org/en">ESA WorldCover</a></li></ul></footer>
     </div>
   </main>
 </body>

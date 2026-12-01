@@ -16,13 +16,13 @@ function fillStatistics() {
   element("stat-coverage").textContent = `${formatNumber(data.coverage.label_coverage_pct_of_agricultural_pixels)}%`;
   element("stat-scenes").textContent = data.source_scenes ?? "—";
   element("stat-holdout").textContent = formatNumber(data.holdout_pixels);
-  element("resolution").textContent = `${formatNumber(data.resolution)} m grid`;
+  element("resolution").textContent = `Each square is ${formatNumber(data.resolution)} m wide`;
   element("source-ead").href = data.soil_source;
 }
 
 function setLayer(layer) {
   const isCoverage = layer === "coverage";
-  const displayName = isCoverage ? "EAD labels" : models[layer];
+  const displayName = isCoverage ? "EAD soil map" : models[layer];
   const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(data.start));
   for (const button of document.querySelectorAll("[data-layer]")) {
@@ -34,9 +34,9 @@ function setLayer(layer) {
   const modelPeriod = data.training ? `Trained on ${data.training.first_year}–${data.training.last_year} composites`
     : `January–March ${data.start.slice(0, 4)} model run`;
   element("map-period").textContent = isCoverage ? `${month} Sentinel‑2 composite` : modelPeriod;
-  element("map-note").textContent = isCoverage ? "Historical EAD classes over Sentinel‑2" : `Experimental predictions over the ${month} basemap`;
-  element("legend-title").textContent = isCoverage ? "Mapped soil labels" : `${displayName} predictions`;
-  element("legend-caption").textContent = isCoverage ? "Pixels with usable imagery in the candidate farm mask" : "Pixels in the January–March model output";
+  element("map-note").textContent = isCoverage ? "Historical soil survey over satellite imagery" : `Predicted soil risk over the ${month} basemap`;
+  element("legend-title").textContent = isCoverage ? "Historical soil levels" : `${displayName} predictions`;
+  element("legend-caption").textContent = isCoverage ? "Counts of map squares in each EAD category." : "Counts of map squares in each predicted risk level.";
 
   const legend = element("legend");
   legend.replaceChildren();
@@ -55,7 +55,7 @@ function setLayer(layer) {
     const support = isCoverage && data.support[name.toLowerCase()];
     if (support) {
       const detail = document.createElement("small");
-      detail.textContent = `${support.polygons} EAD polygon${support.polygons === 1 ? "" : "s"}`;
+      detail.textContent = `${support.polygons} EAD map area${support.polygons === 1 ? "" : "s"}`;
       key.append(detail);
     }
     const value = document.createElement("span");
@@ -67,37 +67,48 @@ function setLayer(layer) {
 }
 
 function fillComparison() {
-  const scope = data.training ? `Models trained on ${data.training.seasons} seasonal composites. ` : "";
-  element("test-note").textContent = `${scope}Agreement with historical EAD labels on ${data.holdout_pixels} held-out pixels from ${data.holdout_polygons} polygons. Field validation is still pending.`;
+  element("test-note").textContent = `Both models were tested on ${data.holdout_pixels} map squares from ${data.holdout_polygons} EAD areas set aside during training.`;
   for (const [key, model] of Object.entries(data.comparison)) {
-    const row = document.createElement("tr");
-    const name = document.createElement("th");
-    name.scope = "row";
+    const card = document.createElement("article");
+    const name = document.createElement("h3");
     name.textContent = models[key];
-    if (key === data.selected) {
-      const badge = document.createElement("span");
-      badge.className = "pill selected";
-      badge.textContent = data.training ? "Best pooled" : "Selected";
-      name.append(badge);
-    }
-    row.append(name);
     const metrics = model.metrics;
     const correct = metrics.confusion_matrix.reduce((total, values, i) => total + values[i], 0);
-    const agreement = `${correct}/${data.holdout_pixels} (${formatNumber(metrics.accuracy * 100)}%)`;
-    for (const value of [agreement, metrics.macro_f1.toFixed(3), metrics.macro_iou.toFixed(3)]) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(cell);
+    const results = [`Matched ${correct} of ${data.holdout_pixels} EAD labels (${formatNumber(metrics.accuracy * 100)}%).`];
+    const high = metrics.confusion_matrix_order.indexOf("high");
+    if (high >= 0) {
+      const highRow = metrics.confusion_matrix[high];
+      const total = highRow.reduce((sum, count) => sum + count, 0);
+      results.push(`Found ${highRow[high]} of ${total} squares labeled high by EAD.`);
     }
-    element("model-rows").append(row);
+    results.push(`Macro F1 ${metrics.macro_f1.toFixed(3)} · Macro IoU ${metrics.macro_iou.toFixed(3)}`);
+    if (key === data.selected) results.push("Selected for the exported soil risk map.");
+    const list = document.createElement("ul");
+    list.className = "plain-list";
+    for (const text of results) {
+      const item = document.createElement("li");
+      item.textContent = text;
+      list.append(item);
+    }
+    card.append(name, list);
+    element("model-results").append(card);
   }
+}
+
+function fillVerification() {
+  if (!data.verification) return;
+  const { plots, source_records, well_readings } = data.verification;
+  element("verification-summary").textContent = `${plots} plots had both high modeled soil risk and a high salt band on the historical EAD groundwater map.`;
+  element("verification-status").textContent = `The screen has ${source_records} irrigation source records and ${well_readings} linked well TDS readings for those plots. Soil lab results are collected in the worksheet.`;
+  element("verification").hidden = false;
+  element("verification-link").hidden = false;
 }
 
 function fillDiagnostics() {
   if (!data.training) return;
   const { locations, observations, seasons, scenes, last_year: evaluationYear } = data.training;
   const imagery = scenes ? `${seasons} composites from ${scenes} source scenes` : `${seasons} composites`;
-  element("training-summary").textContent = `${formatNumber(observations)} seasonal observations at ${formatNumber(locations)} training locations across ${imagery}. All runs use the same geographic holdout on the ${evaluationYear} composite.`;
+  element("training-summary").textContent = `Training used ${formatNumber(observations)} observations at ${formatNumber(locations)} locations across ${imagery}. Each run used the same test locations in ${evaluationYear}.`;
   element("diagnostics").hidden = false;
   element("diagnostics-link").hidden = false;
 }
@@ -174,6 +185,7 @@ if (data) {
   fillStatistics();
   setLayer("coverage");
   fillComparison();
+  fillVerification();
   fillDiagnostics();
   element("unavailable").hidden = true;
   element("dashboard").hidden = false;
