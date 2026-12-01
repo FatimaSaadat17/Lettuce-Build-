@@ -14,8 +14,13 @@ MODELS = {"rf": "Random Forest", "unet": "U-Net"}
 
 
 def season_labels(report):
-    first, last = (report["imagery"][index]["start"][:4] for index in (0, -1))
-    return {"single_season": f"{last} only", "pooled_seasons": f"{first}–{last}"}
+    windows = report.get("training_windows", {"single_season": report["imagery"][-1:],
+                                              "pooled_seasons": report["imagery"]})
+    labels = {}
+    for regime, seasons in windows.items():
+        first, last = (seasons[index]["start"][:4] for index in (0, -1))
+        labels[regime] = f"{last} only" if len(seasons) == 1 else f"{first}–{last}"
+    return labels
 
 
 def figure(width=6.3, height=3.2):
@@ -34,21 +39,23 @@ def style_axis(axis, grid="y"):
 
 def performance(report):
     chart = figure()
-    axis = chart.add_subplot()
-    runs = [(f"{name}\n{label}", report[regime][key]) for key, name in MODELS.items()
-            for regime, label in season_labels(report).items()]
-    x = np.array([0, 1, 2.35, 3.35])
-    for offset, field, label, color in ((-0.17, "train_metrics", "Training", TRAIN),
-                                         (0.17, "metrics", "Holdout", HOLDOUT)):
-        bars = axis.bar(x + offset, [run[1][field]["macro_f1"] for run in runs], width=0.32,
-                        label=label, color=color)
-        axis.bar_label(bars, fmt="%.3f", fontsize=8, padding=3, color=MUTED)
-    style_axis(axis)
-    axis.set_ylim(0, 1.13)
-    axis.set_yticks(np.linspace(0, 1, 6))
-    axis.set_ylabel("Macro F1", color=MUTED)
-    axis.set_xticks(x, [label for label, _ in runs])
-    axis.legend(loc="lower center", bbox_to_anchor=(0.5, 1.0), ncols=2, frameon=False, fontsize=9)
+    axes = chart.subplots(1, 2, sharey=True)
+    labels = season_labels(report)
+    x = np.arange(len(labels))
+    for axis, (key, name) in zip(axes, MODELS.items()):
+        for offset, field, label, color in ((-0.17, "train_metrics", "Training", TRAIN),
+                                            (0.17, "metrics", "Holdout", HOLDOUT)):
+            values = [report[regime][key][field]["macro_f1"] for regime in labels]
+            bars = axis.bar(x + offset, values, width=0.32, label=label, color=color)
+            axis.bar_label(bars, fmt="%.3f", fontsize=8, padding=3, color=MUTED)
+        style_axis(axis)
+        axis.set_title(name, fontsize=11, color="#182923")
+        axis.set_ylim(0, 1.13)
+        axis.set_yticks(np.linspace(0, 1, 6))
+        axis.set_xticks(x, list(labels.values()), fontsize=8)
+    axes[0].set_ylabel("Macro F1", color=MUTED)
+    chart.legend(*axes[0].get_legend_handles_labels(), loc="outside upper center", ncols=2,
+                 frameon=False, fontsize=9)
     return chart
 
 
@@ -76,9 +83,10 @@ def training_loss(report):
     chart = figure()
     axis = chart.add_subplot()
     labels = season_labels(report)
-    for regime, color in (("single_season", "#687e73"), ("pooled_seasons", HOLDOUT)):
+    colors = {"single_season": "#687e73", "benchmark_seasons": "#b26728", "pooled_seasons": HOLDOUT}
+    for regime, label in labels.items():
         loss = report[regime]["unet"]["training"]["mean_batch_loss_by_epoch"]
-        axis.plot(np.arange(1, len(loss) + 1), loss, marker="o", markersize=3, color=color, label=labels[regime])
+        axis.plot(np.arange(1, len(loss) + 1), loss, marker="o", markersize=3, color=colors[regime], label=label)
     style_axis(axis)
     axis.set(xlabel="Epoch", ylabel="Mean training batch loss")
     axis.legend(frameon=False, fontsize=9)

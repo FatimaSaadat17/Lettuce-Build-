@@ -68,9 +68,9 @@ def compare(args, rasters):
     seasons = [imagery_metadata(path, image) for path, image in zip(args.imagery, rasters)]
     if any(left["end_exclusive"] > right["start"] for left, right in zip(seasons, seasons[1:])):
         raise ValueError("Pass distinct, non-overlapping imagery dates in chronological order.")
-    stacks = [predictor_cube(image) for image in rasters]
-    cubes = [stack[0] for stack in stacks]
-    agriculture = agriculture_mask(src, stacks[-1][1], args.farm_mask)
+    reference_cube, landcover = predictor_cube(src)
+    cubes = [predictor_cube(image)[0] for image in rasters[:-1]] + [reference_cube]
+    agriculture = agriculture_mask(src, landcover, args.farm_mask)
     reference_valid = agriculture & np.isfinite(cubes[-1]).all(axis=0)
     common_valid = reference_valid.copy()
     for cube in cubes[:-1]:
@@ -100,19 +100,42 @@ def compare(args, rasters):
         "pixel_counts": counts, "entity_counts": entity_counts, "polygon_counts_by_class": support,
         "holdout_block_ids": blocks, "block_metres": BLOCK_METRES, "buffer_metres": BUFFER_METRES,
         "candidate_agriculture_pixels": int(reference_valid.sum()),
+        "agriculture_pixels_valid_all_seasons": int(common_valid.sum()),
         "eligible_label_pixels": len(labels), "pixels_excluded_by_spatial_split": len(labels) - len(train) - len(test),
         "training_locations": len(train), "training_observations": len(train) * len(cubes),
         "interpretation": "Seasonal observations reuse the same historical labels. Field accuracy is unknown.",
     }
     args.output.mkdir(parents=True, exist_ok=True)
+    train_rows, train_cols, truth = rows[train], cols[train], labels[train]
+    test_rows, test_cols = rows[test], cols[test]
+    training_features = np.stack([cube[:, train_rows, train_cols].T for cube in cubes])
+    prepared_path = args.output / "training_features.npz"
+    np.savez_compressed(
+        prepared_path, training_features=training_features, training_labels=truth,
+        training_pixels=np.column_stack((train_rows, train_cols)), training_polygon_indices=polygons[train],
+        holdout_features=cubes[-1][:, test_rows, test_cols].T, holdout_labels=labels[test],
+        holdout_pixels=np.column_stack((test_rows, test_cols)), holdout_polygon_indices=polygons[test],
+        feature_names=FEATURES, season_starts=[season["start"] for season in seasons],
+    )
+    report["preprocessing"] = {
+        "features_archive": prepared_path.name, "training_array_shape": training_features.shape,
+        "mask": "Agriculture, finite spectral features in every season, and one mapped low/high label",
+        "spectral_inputs": "Six surface reflectance bands and NDVI, NDMI and SI1",
+        "unet_normalization": "Channel means and standard deviations from training pixels only",
+    }
+    print(f"Saved preprocessed features {training_features.shape} to {prepared_path}", flush=True)
     model_metadata = {"features": FEATURES, "class_codes": class_codes, "label_source": "Historical EAD map"}
-    regimes = {"single_season": [cubes[-1]], "pooled_seasons": cubes}
-    for regime, training_cubes in regimes.items():
-        print(f"Fitting {regime} with {len(training_cubes)} composite(s)", flush=True)
+    regimes = {"single_season": 1}
+    if args.benchmark_seasons:
+        regimes["benchmark_seasons"] = args.benchmark_seasons
+    regimes["pooled_seasons"] = len(cubes)
+    report["training_windows"] = {name: seasons[-count:] for name, count in regimes.items()}
+    for regime, count in regimes.items():
+        training_cubes = cubes[-count:]
+        print(f"Fitting {regime} with {count} composite(s)", flush=True)
         suffix = "pooled" if regime == "pooled_seasons" else regime
-        train_rows, train_cols, truth = rows[train], cols[train], labels[train]
-        samples = np.concatenate([cube[:, train_rows, train_cols].T for cube in training_cubes])
-        forest = fit_forest(samples, np.tile(truth, len(training_cubes)))
+        samples = training_features[-count:].reshape(-1, len(FEATURES))
+        forest = fit_forest(samples, np.tile(truth, count))
         rf_risk = predict_forest(forest, cubes[-1], reference_valid)
         unet_risk, checkpoint, unet_settings = train_unet(
             cubes[-1], reference_valid, src.transform, train_rows, train_cols, truth,
@@ -152,9 +175,13 @@ def main():
     parser.add_argument("--farm-mask", type=Path)
     parser.add_argument("--output", type=Path, default=Path("outputs/2026-expanded"))
     parser.add_argument("--epochs", type=int, default=12)
+    parser.add_argument("--benchmark-seasons", type=int,
+                        help="Also fit on this many of the most recent seasons using the same split")
     args = parser.parse_args()
     if len(args.imagery) < 2 or args.epochs < 1:
         parser.error("Provide at least two seasonal composites and a positive epoch count.")
+    if args.benchmark_seasons is not None and not 1 < args.benchmark_seasons < len(args.imagery):
+        parser.error("--benchmark-seasons must be between one and the full number of seasons, exclusive.")
     try:
         with ExitStack() as stack:
             rasters = [stack.enter_context(rasterio.open(path)) for path in args.imagery]

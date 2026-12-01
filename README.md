@@ -28,6 +28,41 @@ python -m sabkhaguard.multiyear --imagery \
 
 `outputs/2026-expanded/` contains the models and GeoTIFFs for both runs and the full `multiyear_comparison.json` report.
 
+## Ten-year Sentinel-2 archive
+
+The Copernicus catalogue lists **7,871 Level‑2A tile products** intersecting the Liwa study area from 1 December 2016 to 30 November 2026 UTC. Grouping reprocessed versions by satellite, sensing timestamp and tile yields **7,757 distinct tile acquisitions**. The inventory includes product IDs, names and timestamps. A satellite pass can contribute several tiles. [Copernicus catalogue API](https://documentation.dataspace.copernicus.eu/APIs/OData.html)
+
+The local archive contains ten January–March Liwa composites for **2017–2026**, built from 120 Earth Search tile scenes. Each composite uses two scenes per tile, the same 60 m grid, and the same six reflectance bands as the original training runs. Earlier products from before processing baseline 04.00 have no BOA offset. For later products the downloader uses COGs flagged as already offset-adjusted. The GeoTIFFs and per-season scene manifests are stored in `data/raw/`. [Earth Search data catalogue](https://github.com/Element84/earth-search/blob/main/docs/collections/sentinel-2-l2a.md)
+
+The ten composites share the same grid and have usable imagery at 20,915 of the 20,972 pixels in the WorldCover agricultural proxy across all ten seasons.
+
+```bash
+python -m sabkhaguard.datasets inventory --start 2016-12-01 --end 2026-12-01 \
+  --output data/raw/liwa-sentinel2-10year-inventory.json
+python -m sabkhaguard.datasets stac --years 2017 2018 2019 2020 2021 2022 2023 2024 2025 2026
+```
+
+## Ten-year training run
+
+The January–March composites for 2017–2026 provide six reflectance bands plus NDVI, NDMI, and SI1. Preprocessing keeps candidate agricultural pixels with finite features in every season and one unambiguous low or high EAD label. The shared training set contains **30,940 seasonal observations at 3,094 locations**. U-Net standardizes its spectral channels using the training pixels and derives patches inside the spatial blocks.
+
+All three comparisons use the same training locations and 82 held-out pixels on the 2026 composite. The 82 test pixels match the earlier three-year holdout. Three test pixels carry high labels, and the same historical EAD polygons supply all ten seasons of labels.
+
+| Training imagery | Random Forest holdout macro F1 | U-Net holdout macro F1 |
+| --- | ---: | ---: |
+| 2026 | 0.491 | 0.897 |
+| 2024–2026 | 0.491 | 0.827 |
+| 2017–2026 | 0.491 | 0.897 |
+
+The ten-year U-Net matched 81 of 82 EAD labels, including two of the three high-class pixels, and was selected for the ten-year map. Random Forest matched 79 of 82 and missed all three high-class pixels. The three-year row here is a refit using the ten-year common footprint, which excludes two training locations from the earlier expanded run. These scores measure agreement with the historical EAD map. Field validation remains pending.
+
+```bash
+python -m sabkhaguard.multiyear --imagery data/raw/liwa-stac-{2017..2026}.tif \
+  --benchmark-seasons 3 --output outputs/2026-ten-year
+```
+
+The output folder contains `training_features.npz` with the prepared seasonal arrays, labels, and pixel indices, plus the three runs' models, prediction GeoTIFFs, and `multiyear_comparison.json`.
+
 ## Local dashboard preview
 
 After installing `requirements.txt` and producing the February coverage audit and 2026 model comparison, prepare the dashboard and open [dashboard/index.html](dashboard/index.html) in a browser.
@@ -36,7 +71,7 @@ After installing `requirements.txt` and producing the February coverage audit an
 python -m sabkhaguard.dashboard
 ```
 
-The preview reads the expanded results when available and displays the pooled maps, Matplotlib plots of training and holdout macro F1, confusion matrices, U-Net training loss, and class support. Switch between EAD coverage, Random Forest, and U-Net on the map. The generated assets stay under `dashboard/generated/` and can be rebuilt when the source results change.
+The preview uses the ten-year results when available and falls back to the earlier runs. It displays the pooled maps and Matplotlib plots of training and holdout macro F1 by training window, confusion matrices, U-Net training loss, and class support. Switch between EAD coverage, Random Forest, and U-Net on the map. The generated assets stay under `dashboard/generated/` and can be rebuilt when the source results change.
 
 ## Data sources
 

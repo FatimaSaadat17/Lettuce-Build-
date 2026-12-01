@@ -49,9 +49,11 @@ def prepare():
     audit = read_report(audit_dir / "label_coverage.json")
     destination = PAGE / "generated"
     destination.mkdir(exist_ok=True)
-    expanded_path = ROOT / "outputs" / "2026-expanded" / "multiyear_comparison.json"
+    multiyear_paths = [ROOT / "outputs" / folder / "multiyear_comparison.json"
+                       for folder in ("2026-ten-year", "2026-expanded")]
+    expanded_path = next((path for path in multiyear_paths if path.is_file()), None)
     training = None
-    if expanded_path.is_file():
+    if expanded_path is not None:
         from .dashboard_plots import save_plots
 
         model_dir = expanded_path.parent
@@ -59,7 +61,8 @@ def prepare():
         seasons = comparison["imagery"]
         training = {"locations": comparison["training_locations"], "observations": comparison["training_observations"],
                     "seasons": len(seasons), "first_year": seasons[0]["start"][:4],
-                    "last_year": seasons[-1]["start"][:4]}
+                    "last_year": seasons[-1]["start"][:4],
+                    "scenes": sum(season.get("scene_count") or 0 for season in seasons)}
         save_plots(comparison, destination)
     else:
         model_dir = ROOT / "outputs" / "2026"

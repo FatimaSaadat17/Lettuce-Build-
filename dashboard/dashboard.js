@@ -67,8 +67,8 @@ function setLayer(layer) {
 }
 
 function fillComparison() {
-  const scope = data.training ? "Pooled-model agreement" : "Agreement";
-  element("test-note").textContent = `${scope} with historical EAD labels on ${data.holdout_pixels} held-out pixels from ${data.holdout_polygons} polygons. Field validation is still pending.`;
+  const scope = data.training ? `Models trained on ${data.training.seasons} seasonal composites. ` : "";
+  element("test-note").textContent = `${scope}Agreement with historical EAD labels on ${data.holdout_pixels} held-out pixels from ${data.holdout_polygons} polygons. Field validation is still pending.`;
   for (const [key, model] of Object.entries(data.comparison)) {
     const row = document.createElement("tr");
     const name = document.createElement("th");
@@ -95,8 +95,9 @@ function fillComparison() {
 
 function fillDiagnostics() {
   if (!data.training) return;
-  const { locations, observations, seasons, last_year: evaluationYear } = data.training;
-  element("training-summary").textContent = `${formatNumber(observations)} seasonal observations at ${formatNumber(locations)} training locations across ${seasons} composites. Both runs use the same geographic holdout on the ${evaluationYear} composite.`;
+  const { locations, observations, seasons, scenes, last_year: evaluationYear } = data.training;
+  const imagery = scenes ? `${seasons} composites from ${scenes} source scenes` : `${seasons} composites`;
+  element("training-summary").textContent = `${formatNumber(observations)} seasonal observations at ${formatNumber(locations)} training locations across ${imagery}. All runs use the same geographic holdout on the ${evaluationYear} composite.`;
   element("diagnostics").hidden = false;
   element("diagnostics-link").hidden = false;
 }

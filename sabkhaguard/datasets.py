@@ -34,6 +34,7 @@ EAD_LAYER = (
     "OpenData/ADSDI_OpenData/MapServer/181"
 )
 STAC = "https://earth-search.aws.element84.com/v1/search"
+COPERNICUS_CATALOG = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
 WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
 
 
@@ -56,6 +57,60 @@ def get_json(url, params=None):
     if "error" in data:
         raise ValueError(f"{url} returned {data['error']}")
     return data
+
+
+def catalog_window(window):
+    start, stop = window
+    footprint = box(*LIWA).wkt
+    params = {
+        "$filter": (
+            "Collection/Name eq 'SENTINEL-2' and "
+            "Attributes/OData.CSC.StringAttribute/any(att:att/Name eq 'productType' and "
+            "att/OData.CSC.StringAttribute/Value eq 'S2MSI2A') and "
+            f"OData.CSC.Intersects(area=geography'SRID=4326;{footprint}') and "
+            f"ContentDate/Start ge {start}T00:00:00.000Z and ContentDate/Start lt {stop}T00:00:00.000Z"
+        ),
+        "$select": "Id,Name,ContentDate",
+        "$count": "true",
+        "$top": 1000,
+    }
+    page = get_json(COPERNICUS_CATALOG, params)
+    expected = page["@odata.count"]
+    products = page["value"]
+    while page.get("@odata.nextLink"):
+        page = get_json(page["@odata.nextLink"])
+        products.extend(page["value"])
+    if len(products) != expected or len({item["Id"] for item in products}) != expected:
+        raise ValueError(f"Incomplete Copernicus catalog response for {start} to {stop}.")
+
+    scenes = []
+    unique_acquisitions = set()
+    for product in sorted(products, key=lambda item: (item["ContentDate"]["Start"], item["Name"])):
+        name = product["Name"]
+        parts = name.split("_")
+        if len(parts) != 7 or parts[1] != "MSIL2A" or not parts[5].startswith("T"):
+            raise ValueError(f"Unrecognized Sentinel-2 Level-2A product name: {name}")
+        unique_acquisitions.add((parts[0], parts[2], parts[5]))
+        scenes.append({"id": product["Id"], "name": name, "start": product["ContentDate"]["Start"]})
+    print(f"{start} to {stop}: {expected} tile products, {len(unique_acquisitions)} unique tile acquisitions", flush=True)
+    return {"start": str(start), "end_exclusive": str(stop), "tile_products": expected,
+            "unique_tile_acquisitions": len(unique_acquisitions), "products": scenes}
+
+
+def inventory(start, stop, output):
+    if start >= stop:
+        raise ValueError("The inventory start date must precede its end date.")
+    windows = [(max(start, date(year, 1, 1)), min(stop, date(year + 1, 1, 1)))
+               for year in range(start.year, stop.year + 1) if date(year, 1, 1) < stop]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(catalog_window, windows))
+    report = {"source": COPERNICUS_CATALOG, "bounds_wgs84": LIWA, "start": str(start),
+              "end_exclusive": str(stop), "product_type": "S2MSI2A",
+              "tile_products": sum(item["tile_products"] for item in results),
+              "unique_tile_acquisitions": sum(item["unique_tile_acquisitions"] for item in results),
+              "years": results}
+    write_json(output, report)
+    print(f"Saved {report['tile_products']:,} catalog products to {output}", flush=True)
 
 
 def download_soil(output):
@@ -265,6 +320,10 @@ def main():
     actions = parser.add_subparsers(dest="action", required=True)
     soil = actions.add_parser("soil", help="Download EAD's mapped salinity polygons")
     soil.add_argument("--output", type=Path, default=Path("data/raw/ead-liwa-0-50cm.geojson"))
+    catalog = actions.add_parser("inventory", help="List Copernicus Sentinel-2 L2A tile products intersecting Liwa")
+    catalog.add_argument("--start", type=date.fromisoformat, required=True)
+    catalog.add_argument("--end", type=date.fromisoformat, required=True, help="Exclusive end date")
+    catalog.add_argument("--output", type=Path, required=True)
     gee = actions.add_parser("gee", help="Export seasonal composites from Earth Engine to Drive")
     gee.add_argument("--project", required=True)
     stac = actions.add_parser("stac", help="Download Sentinel-2 without an Earth Engine login")
@@ -278,6 +337,9 @@ def main():
     args = parser.parse_args()
     if args.action == "soil":
         download_soil(args.output)
+        return
+    if args.action == "inventory":
+        inventory(args.start, args.end, args.output)
         return
     if args.month is not None and len(args.years or ()) != 1:
         parser.error("--month requires a single --years value")
