@@ -26,7 +26,7 @@ WELL_LAYER = "https://edp.ead.ae/server/rest/services/Enviroportal/Groundwater/M
 GROUNDWATER_FILE = Path("data/raw/ead-liwa-groundwater-2017.geojson")
 PLOT_FILE = Path("data/raw/adsdi-liwa-agricultural-plots.geojson")
 WELL_FILE = Path("data/raw/ead-liwa-monitoring-wells.geojson")
-SOIL_MAP = Path("outputs/2026-ten-year/selected_pooled.tif")
+SOIL_MAP = Path("outputs/2026-ten-year/unet_pooled.tif")
 OUTPUT = Path("outputs/step2-groundwater")
 MEASURED_TDS_THRESHOLD = 2000
 MAPPED_TDS_MINIMUM = 4000
@@ -254,19 +254,20 @@ def write_plot_outputs(output, name, rows, crs):
     write_json(output / f"{name}.geojson", {"type": "FeatureCollection", "features": features})
 
 
-def write_verification_worksheet(path, plot_rows):
+def prepare_verification_worksheet(path, plot_rows, irrigation_records):
     # Keep the original map matches in the worklist even when records change the shortlist.
     matches = sorted((row for row in plot_rows if row["overlap_pixels"]),
                      key=lambda row: (-row["overlap_pixels"], -row["overlap_pct_of_modeled_plot"], row["plot_id"]))
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=("field_order", *VERIFICATION_CONTEXT, *VERIFICATION_EVIDENCE))
-        writer.writeheader()
-        for position, row in enumerate(matches, 1):
-            writer.writerow({
-                "field_order": position, **{key: row[key] for key in VERIFICATION_CONTEXT},
-                "water_source": row["irrigation_water_source"], "well_id": row["well_id"],
-                "sampled_on": row["sampled_on"], "tds_mg_l": row["measured_tds_mg_l"],
-            })
+    if irrigation_records is None or irrigation_records.resolve() != path.resolve():
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=("field_order", *VERIFICATION_CONTEXT, *VERIFICATION_EVIDENCE))
+            writer.writeheader()
+            for position, row in enumerate(matches, 1):
+                writer.writerow({
+                    "field_order": position, **{key: row[key] for key in VERIFICATION_CONTEXT},
+                    "water_source": row["irrigation_water_source"], "well_id": row["well_id"],
+                    "sampled_on": row["sampled_on"], "tds_mg_l": row["measured_tds_mg_l"],
+                })
     return {
         "plots": len(matches),
         "source_records": sum(row["irrigation_water_source"] != "unknown" for row in matches),
@@ -353,7 +354,9 @@ def screen(args):
         candidate_overlap = int(np.count_nonzero(candidate_area & (overlay == 4)))
         plot_rows = [row for row, _ in all_plots]
         candidate_rows = [row for row, _ in candidates]
-        verification = write_verification_worksheet(args.output / "plot_verification.csv", plot_rows)
+        verification = prepare_verification_worksheet(
+            args.output / "plot_verification.csv", plot_rows, args.irrigation_records
+        )
         report = {
             "soil_map": str(args.soil_map), "groundwater": str(args.groundwater), "groundwater_source": GROUNDWATER_LAYER,
             "groundwater_survey_period": "2016–2017", "agricultural_plots": str(args.plots), "plot_source": PLOT_LAYER,

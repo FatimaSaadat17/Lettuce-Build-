@@ -14,6 +14,8 @@ For each plot ID, could you share the latest available records for the following
 
 A CSV keyed by plot ID would help us link the records. If there are gaps, please indicate which records are available and whether there is another team or service we should contact. We can work with plot and well IDs in place of personal identifiers.
 
+For plot **38290**, the coordinates of sample site 25 in a March 2018 survey fall within the parcel boundary. A current well ID and supply record for this plot would help determine whether that site is relevant to its irrigation. [Published Liwa groundwater study](https://www.mdpi.com/2073-4441/12/10/2816)
+
 Thank you,  
 SabkhaGuard Vision project team
 

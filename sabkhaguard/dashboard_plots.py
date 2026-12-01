@@ -2,7 +2,6 @@
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
 
 
@@ -10,7 +9,6 @@ TRAIN = "#a0d5bc"
 HOLDOUT = "#22664e"
 MUTED = "#53675d"
 GRID = "#e2ebe4"
-MODELS = {"rf": "Random Forest", "unet": "U-Net"}
 
 
 def season_labels(report):
@@ -35,48 +33,6 @@ def style_axis(axis, grid="y"):
     axis.tick_params(length=0, colors=MUTED, labelsize=9)
     axis.grid(axis=grid, color=GRID, linewidth=0.8)
     axis.set_axisbelow(True)
-
-
-def performance(report):
-    chart = figure()
-    axes = chart.subplots(1, 2, sharey=True)
-    labels = season_labels(report)
-    x = np.arange(len(labels))
-    for axis, (key, name) in zip(axes, MODELS.items()):
-        for offset, field, label, color in ((-0.17, "train_metrics", "Training", TRAIN),
-                                            (0.17, "metrics", "Holdout", HOLDOUT)):
-            values = [report[regime][key][field]["macro_f1"] for regime in labels]
-            bars = axis.bar(x + offset, values, width=0.32, label=label, color=color)
-            axis.bar_label(bars, fmt="%.3f", fontsize=8, padding=3, color=MUTED)
-        style_axis(axis)
-        axis.set_title(name, fontsize=11, color="#182923")
-        axis.set_ylim(0, 1.13)
-        axis.set_yticks(np.linspace(0, 1, 6))
-        axis.set_xticks(x, list(labels.values()), fontsize=8)
-    axes[0].set_ylabel("Macro F1", color=MUTED)
-    chart.legend(*axes[0].get_legend_handles_labels(), loc="outside upper center", ncols=2,
-                 frameon=False, fontsize=9)
-    return chart
-
-
-def confusion(report):
-    chart = figure(height=3.05)
-    colors = LinearSegmentedColormap.from_list("salinity", ["#edf4ef", HOLDOUT])
-    for axis, (key, name) in zip(chart.subplots(1, 2), MODELS.items()):
-        matrix = np.array(report["models"][key]["metrics"]["confusion_matrix"])
-        rate = matrix / matrix.sum(axis=1, keepdims=True)
-        axis.imshow(rate, cmap=colors, vmin=0, vmax=1)
-        for row, col in np.ndindex(matrix.shape):
-            axis.text(col, row, f"{matrix[row, col]}\n{rate[row, col]:.0%}", ha="center", va="center",
-                      fontsize=10, color="white" if rate[row, col] > 0.78 else "#1d3c30")
-        axis.set_title(name, fontsize=11, color="#182923")
-        axis.set_xticks([0, 1], ["Low", "High"])
-        axis.set_yticks([0, 1], ["Low", "High"])
-        axis.set(xlabel="Predicted class", ylabel="EAD class")
-        axis.tick_params(length=0, colors=MUTED, labelsize=9)
-        for spine in axis.spines.values():
-            spine.set_visible(False)
-    return chart
 
 
 def training_loss(report):
@@ -115,6 +71,5 @@ def label_support(report):
 
 
 def save_plots(report, destination):
-    for name, render in (("macro-f1", performance), ("holdout-confusion", confusion),
-                         ("unet-loss", training_loss), ("label-support", label_support)):
+    for name, render in (("unet-loss", training_loss), ("label-support", label_support)):
         render(report).savefig(destination / f"{name}.png", dpi=150, facecolor="white")

@@ -75,8 +75,8 @@ def audit(imagery, soil, output, farms):
         )
         report = {
             "imagery": str(imagery), "soil_labels": str(soil), "soil_source": soil_data.get("source"),
-            "imagery_start": src.tags().get("start"),
-            "imagery_end_exclusive": src.tags().get("end_exclusive"),
+            "imagery_start": src.tags().get("start") or manifest.get("start"),
+            "imagery_end_exclusive": src.tags().get("end_exclusive") or manifest.get("end_exclusive"),
             "source_scenes": len(manifest["scenes"]) if "scenes" in manifest else None,
             "crs": str(src.crs), "pixel_size_metres": list(src.res),
             "agriculture_mask": str(farms) if farms else "ESA WorldCover cropland and tree cover",

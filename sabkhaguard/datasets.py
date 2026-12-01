@@ -34,6 +34,7 @@ EAD_LAYER = (
     "OpenData/ADSDI_OpenData/MapServer/181"
 )
 STAC = "https://earth-search.aws.element84.com/v1/search"
+GEE_SENTINEL = "COPERNICUS/S2_SR_HARMONIZED"
 COPERNICUS_CATALOG = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
 WORLDCOVER = "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/"
 
@@ -164,8 +165,10 @@ def earth_engine(project, years, month=None):
 
     for year in years:
         (start, stop), period = acquisition_window(year, month)
-        images = (ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
-                  .filterBounds(area).filterDate(start, stop))
+        images = ee.ImageCollection(GEE_SENTINEL).filterBounds(area).filterDate(start, stop)
+        scenes = images.aggregate_array("system:index").getInfo()
+        if not scenes:
+            raise ValueError(f"Earth Engine returned no Sentinel-2 images for {period}.")
         stack = images.map(mask).median().addBands(landcover).select(list(STACK))
         name = f"liwa-gee-{period}"
         task = ee.batch.Export.image.toDrive(
@@ -176,6 +179,10 @@ def earth_engine(project, years, month=None):
             formatOptions={"cloudOptimized": True, "noData": NODATA},
         )
         task.start()
+        write_json(Path("data/raw") / f"{name}.json", {
+            "source": "Google Earth Engine", "collection": GEE_SENTINEL, "task_id": task.id,
+            "start": start, "end_exclusive": stop, "scenes": scenes, "grid_resolution_m": 20,
+        })
         print(f"Started {name}: {task.id}", flush=True)
 
 

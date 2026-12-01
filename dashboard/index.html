@@ -13,7 +13,7 @@
   <header class="masthead">
     <div class="frame topbar">
       <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>SabkhaGuard <strong>Vision</strong></span></div>
-      <nav aria-label="Dashboard sections"><a href="#map">Map</a><a href="#models">Models</a><a id="verification-link" href="#verification" hidden>Field checks</a><a id="diagnostics-link" href="#diagnostics" hidden>Training plots</a></nav>
+      <nav aria-label="Dashboard sections"><a href="#map">Stress map</a><a id="verification-link" href="#verification" hidden>Field checks</a><a id="blending-link" href="#blending" hidden>Water blending</a><a id="diagnostics-link" href="#diagnostics" hidden>Training plots</a></nav>
     </div>
   </header>
   <main class="frame">
@@ -34,12 +34,11 @@
         </ul>
       </section>
       <section class="panel guide-card" aria-labelledby="model-guide-title">
-        <h2 id="model-guide-title">What do the models do?</h2>
+        <h2 id="model-guide-title">What does U‑Net do?</h2>
         <ul class="plain-list">
-          <li>Both models learn which patterns in Sentinel‑2 satellite images match the historical EAD labels.</li>
-          <li><strong>Random Forest</strong> looks at satellite readings for one map square at a time.</li>
-          <li><strong>U‑Net</strong> uses readings from the square and the surrounding area.</li>
-          <li>Both predict <strong>low or high soil salinity risk</strong>. Moderate appears on the EAD map and was left out of training because only one moderate area was available.</li>
+          <li><strong>U‑Net</strong> learns which patterns in and around each satellite map square match the historical EAD labels.</li>
+          <li>It flags <strong>low or high risk</strong> for follow-up. The moderate category needs examples from more areas before it can be tested.</li>
+          <li><strong>Field soil tests</strong> are needed to learn how well the model identifies salt in the soil today.</li>
         </ul>
       </section>
     </div>
@@ -47,6 +46,14 @@
     <p class="notice" id="unavailable" role="status">Preparing the dashboard data…</p>
 
     <div id="dashboard" hidden>
+      <section class="mock-notice" id="prototype-notice" aria-labelledby="prototype-title" hidden>
+        <h2 id="prototype-title">Prototype data notice</h2>
+        <ul class="plain-list">
+          <li><strong>The satellite imagery, EAD map layers and 25 plot IDs are project data.</strong></li>
+          <li><strong>The irrigation sources, well tests, soil tests, crop targets, irrigation demand and Ma Hawa water tests shown in the prototype are mock data.</strong></li>
+          <li>The mock values demonstrate how Steps 2 and 3 work. They are not measurements, farm confirmations or operational recommendations.</li>
+        </ul>
+      </section>
       <dl class="stats" aria-label="Site overview">
         <div><dt>Likely farmland map squares</dt><dd id="stat-pixels">—</dd></div>
         <div><dt>Squares with one EAD label</dt><dd id="stat-coverage">—</dd></div>
@@ -57,11 +64,11 @@
       <div class="workbench" id="map">
         <section class="panel map-panel" aria-labelledby="map-title">
           <div class="map-header">
-            <div><h2 id="map-title">Liwa Crescent</h2><p id="map-period">Sentinel‑2</p></div>
+            <div><h2 id="map-title">Step 1 · Screen for stress</h2><p id="map-period">Sentinel‑2</p></div>
             <div class="layers" role="group" aria-label="Map layer">
               <button type="button" data-layer="coverage" aria-pressed="true">EAD soil map</button>
-              <button type="button" data-layer="rf" aria-pressed="false">Random Forest</button>
               <button type="button" data-layer="unet" aria-pressed="false">U‑Net</button>
+              <button type="button" data-layer="ndvi" aria-pressed="false" hidden>Greenness (NDVI)</button>
             </div>
           </div>
           <div id="viewport" class="viewport" tabindex="0" aria-label="Satellite map. Drag or use arrow keys to pan after zooming.">
@@ -85,38 +92,56 @@
         </aside>
       </div>
 
-      <section class="panel models-panel" id="models" aria-labelledby="models-title">
-        <h2 id="models-title">How did the models do?</h2>
+      <section class="panel models-panel" aria-labelledby="imagery-title">
+        <h2 id="imagery-title">What went into the map?</h2>
         <ul class="plain-list">
-          <li id="test-note"></li>
-          <li>These results show how often the models match the historical soil map. Accuracy on current farms still needs field testing.</li>
+          <li id="imagery-summary"></li>
+          <li><strong>NDVI</strong> shows vegetation greenness. <strong>NDMI</strong> responds to vegetation moisture. <strong>SI1</strong> highlights bright surfaces, including sand and salt.</li>
+          <li>Clouds and unusable imagery are masked. Training and test patches come from separate areas.</li>
+          <li id="climate-summary" hidden></li>
         </ul>
-        <div class="model-results" id="model-results"></div>
-        <details class="metric-help">
-          <summary>What do the scores mean?</summary>
-          <ul class="plain-list">
-            <li><strong>Macro F1</strong> combines how often each class was correctly predicted and how often it was found. Each class counts equally.</li>
-            <li><strong>Macro IoU</strong> measures how closely the predicted and mapped areas overlap for each class, then averages those scores.</li>
-          </ul>
-        </details>
       </section>
       <section class="panel models-panel" id="verification" aria-labelledby="verification-title" hidden>
-        <h2 id="verification-title">Field checks for shortlisted plots</h2>
+        <h2 id="verification-title">Step 2 · Check the shortlisted plots</h2>
         <ul class="plain-list">
           <li id="verification-summary"></li>
+          <li>The 25 plots met two map conditions. U‑Net flagged high soil risk, and the same area falls in a high historical EAD groundwater salinity band.</li>
+          <li>The map overlap creates a follow-up list. It does not prove that a plot currently uses groundwater or has saline soil today.</li>
           <li id="verification-status"></li>
-          <li><strong>Irrigation source</strong> — confirm what water the plot uses and which well supplies it if it uses groundwater.</li>
-          <li><strong>Well salinity</strong> — record a recent test of the supplying well. Ask for total dissolved solids (TDS) and water electrical conductivity (ECw).</li>
-          <li><strong>Soil salinity</strong> — record a lab-tested soil sample with its GPS location, date, depth, and soil electrical conductivity (ECe).</li>
-          <li><a href="../outputs/step2-groundwater/plot_verification.csv" download>Download the field verification worksheet</a></li>
+          <li id="verification-mock-status" hidden></li>
+          <li><strong>Mock-data method</strong> — fictional well TDS values stay inside each plot’s historical EAD groundwater band, and fictional soil ECe values are placed in the prototype’s high class.</li>
+          <li><strong>Irrigation source</strong> records the water source used by the plot and the supplying well ID when groundwater is used.</li>
+          <li><strong>Well salinity</strong> records a dated supplying-well test using total dissolved solids (TDS) and water electrical conductivity (ECw).</li>
+          <li><strong>Soil salinity</strong> records a dated laboratory sample using its GPS location, depth and saturated-paste electrical conductivity (ECe).</li>
+          <li><a href="../outputs/step2-groundwater/plot_verification.csv" download>Download the blank real-data worksheet</a> for future field records.</li>
+          <li><a href="../data/mock/plot_verification_mock.csv" download>Download the mock verification records</a> used by this prototype.</li>
+          <li><a href="../outputs/step2-groundwater/overlap_preview.png">View the historical groundwater overlay</a> to see where the two map signals overlap.</li>
+        </ul>
+      </section>
+      <section class="panel models-panel" id="blending" aria-labelledby="blending-title" hidden>
+        <h2 id="blending-title">Step 3 · Estimate the freshwater needed</h2>
+        <ul class="plain-list">
+          <li id="blending-summary"></li>
+          <li id="blending-mock-status" hidden></li>
+          <li id="blending-mock-inputs" hidden></li>
+          <li id="blending-mock-range" hidden></li>
+          <li><strong>Supplying-well ECw</strong> describes the salt level in the groundwater.</li>
+          <li><strong>Ma Hawa ECw</strong> describes the salt level in the supplementary freshwater.</li>
+          <li><strong>Target ECw</strong> is a crop-appropriate irrigation-water target supplied by an agronomist or approved source.</li>
+          <li><strong>Daily irrigation demand</strong> is the fixed amount of water the plot needs each day.</li>
+          <li>The calculator estimates the freshwater percentage, groundwater percentage, freshwater litres per day and groundwater litres per day.</li>
+          <li>The plot-by-plot status explains which input is missing or displays the calculated prototype estimate.</li>
+          <li><a href="../outputs/step3-blending/blending_results.csv" download>Download the real-data status</a>. These rows remain pending until real field records are supplied.</li>
+          <li><a href="../outputs/step3-mock/blending_results.csv" download>Download the mock prototype estimates</a>. Every row is labeled as mock data.</li>
         </ul>
       </section>
       <section class="panel models-panel" id="diagnostics" aria-labelledby="diagnostics-title" hidden>
         <h2 id="diagnostics-title">Training plots</h2>
-        <ul class="plain-list"><li id="training-summary"></li></ul>
+        <ul class="plain-list">
+          <li id="training-summary"></li>
+          <li>Training loss shows how well U‑Net learns the historical map labels. Independent field validation and test loss are pending.</li>
+        </ul>
         <div class="plots">
-          <figure><figcaption>Training vs. holdout macro F1</figcaption><img src="generated/macro-f1.png" loading="lazy" alt="Training and holdout macro F1 for each model by training window"></figure>
-          <figure><figcaption>Pooled-model holdout confusion matrices</figcaption><img src="generated/holdout-confusion.png" loading="lazy" alt="Counts and row percentages of predicted low and high classes for both pooled models"></figure>
           <figure><figcaption>U‑Net training loss</figcaption><img src="generated/unet-loss.png" loading="lazy" alt="Mean training batch loss by epoch for each training window"></figure>
           <figure><figcaption>Unique labeled locations by class</figcaption><img src="generated/label-support.png" loading="lazy" alt="Training and holdout pixel and polygon counts for the low and high classes, on a log scale"></figure>
         </div>

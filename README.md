@@ -1,6 +1,10 @@
 # SabkhaGuard Vision
 
-SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricultural stress in the Liwa Crescent, Al Dhafra, UAE. This repository implements imagery and soil-data acquisition, Random Forest and U-Net training, and model comparison and map export for section 12, step 1 of the project plan.
+SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricultural stress in the Liwa Crescent, Al Dhafra, UAE. The current dashboard uses U-Net for the soil stress screen, shows the groundwater shortlist, and reports the status of freshwater blending estimates.
+
+- **Step 1 · Agricultural stress.** Sentinel-2 and the historical soil map support an exploratory low/high U-Net screen. Independent soil measurements and geographically distinct moderate examples are still needed for a validated three-class map.
+- **Step 2 · Groundwater.** A map overlay shortlisted 25 plots. Current irrigation sources, supplying-well salinity and soil samples are pending.
+- **Step 3 · Freshwater blending.** The calculator is implemented. Plot estimates depend on real field measurements, crop targets and irrigation requirements.
 
 ## Download the dataset
 
@@ -29,7 +33,7 @@ The split holds out entire EAD polygons, excludes their 5 km blocks and a 1 km b
 The table reports macro F1. Training scores also use the 2026 composite for comparability. Random Forest missed all three high-class holdout pixels in both runs. Both U-Net runs detected two, and the pooled U-Net added eight low-to-high errors. The extra imagery did not improve this holdout, and the repeated historical labels do not add independent field measurements. All scores measure agreement with the EAD map.
 
 ```bash
-python -m sabkhaguard.multiyear --imagery \
+python -m sabkhaguard.multiyear --model compare --imagery \
   data/raw/liwa-stac-2024.tif data/raw/liwa-stac-2025.tif data/raw/liwa-stac-2026.tif
 ```
 
@@ -68,7 +72,7 @@ python -m sabkhaguard.multiyear --imagery data/raw/liwa-stac-{2017..2026}.tif \
   --benchmark-seasons 3 --output outputs/2026-ten-year
 ```
 
-The output folder contains `training_features.npz` with the prepared seasonal arrays, labels, and pixel indices, plus the three runs' models, prediction GeoTIFFs, and `multiyear_comparison.json`.
+The default retraining command fits U-Net. Add `--model compare` to reproduce the historical Random Forest comparison. The output folder contains `training_features.npz` with the prepared seasonal arrays, labels, and pixel indices, plus the three runs' models, prediction GeoTIFFs, and `multiyear_comparison.json`.
 
 ## Local dashboard preview
 
@@ -79,9 +83,21 @@ python -m sabkhaguard.dashboard
 ```
 
 - Start with the short guides to the historical EAD soil labels and the two satellite models.
-- Switch between the EAD soil map, Random Forest, and U-Net. The results show how many test squares each model matched and how many high-salinity squares it found.
-- Open Training plots for the detailed diagnostics. The preview uses the ten-year results when available and falls back to the earlier runs.
-- Run the Step 2 screen before preparing the dashboard to show the field-check section and download link for the verification worksheet.
+- Switch between the historical EAD soil map, U-Net screening predictions and satellite greenness (NDVI).
+- Open Training plots for U-Net training loss and counts of historical labels. Independent validation and test loss need separate field data.
+- Run the groundwater screen, freshwater calculator and climate download to show Steps 2 and 3 and the temperature and humidity context. Prepare the dashboard again after updating those results.
+- The preview uses the ten-year U-Net run when available and falls back to the earlier outputs. The repository retains the original Random Forest experiments for reproducibility.
+
+### Liwa weather context
+
+- The local climate archive contains **19,512 hourly records** of 2 m temperature and relative humidity from ERA5-Land for January–March of 2024, 2025 and 2026. The three representative locations along the shortlist use distinct ERA5-Land grid cells.
+- These seasonal reanalysis values describe regional conditions. Site-specific Ma Hawa yield still needs production data at the expected operating temperature and humidity. The manufacturer's GEN-L sheet lists 3,300 L/day at 26.6°C and 60% relative humidity. [Open-Meteo historical archive](https://open-meteo.com/en/docs/historical-weather-api) · [Copernicus ERA5-Land](https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land) · [Ma Hawa GEN-L specifications](https://mahawa.ae/docs/GEN_L/GEN_L_Specs.pdf)
+
+```bash
+python -m sabkhaguard.climate
+```
+
+The downloader writes `data/raw/liwa-era5-land/hourly.csv` and a monthly `summary.json` with timestamps in Gulf Standard Time.
 
 ## Data sources
 
@@ -144,7 +160,7 @@ earthengine authenticate
 python -m sabkhaguard.datasets gee --project YOUR_GOOGLE_CLOUD_PROJECT
 ```
 
-To export a single month in Earth Engine, add `--years 2026 --month 2`. Download `liwa-gee-2026-02.tif` and pass that file to the coverage command.
+To export a single month in Earth Engine, add `--years 2026 --month 2`. Download `liwa-gee-2026-02.tif` and pass that file to the coverage command. Keep each GeoTIFF next to its generated JSON manifest in `data/raw/` so the coverage and training tools read the export dates and scene count. The current workspace has the Earth Search imagery and needs an authorized Earth Engine project before the Earth Engine exports can run.
 
 To download the public Copernicus data without an Earth Engine account, use Earth Search. Each annual GeoTIFF has a JSON manifest with its scene IDs and dates.
 
@@ -185,17 +201,17 @@ The mapped dataset contains 19 non-saline polygons, one slightly saline polygon,
 
 Model selection uses macro F1, then macro IoU, then Random Forest on a tie. The same small holdout was used for selection, so the results are exploratory. The scores measure agreement with the historical EAD map. Field accuracy and performance on other farms remain unknown.
 
-### Compare three-class models on measured ECe
+### Train three-class U-Net on measured ECe when available
 
 Use the [field CSV template](data/field-salinity-template.csv). Request or obtain Liwa farm sample IDs, farm IDs, longitude and latitude in WGS84, dates, sampling depths and saturated-paste electrical conductivity (`ECe`, in dS/m) with its measurement method. Use a survey date that overlaps an imagery season. The classifier accepts 0–25 cm by default or 0–50 cm with `--depth-bottom 50`. The imagery and measurement interval in the example is January 1 to March 31, 2026. Electric conductivity from groundwater and other soil extraction methods needs its own schema and method-specific interpretation.
 
 ```bash
 python -m sabkhaguard.baseline field \
   --imagery data/raw/liwa-stac-2026.tif \
-  --labels data/raw/liwa-field-ece.csv --year 2026 --model compare --output outputs/field-2026
+  --labels data/raw/liwa-field-ece.csv --year 2026 --model unet --output outputs/field-2026
 ```
 
-The project groups ECe into low (`<4 dS/m`), moderate (`4–<16 dS/m`) and high (`≥16 dS/m`). These are prototype class boundaries derived by grouping the survey intervals. The evaluation holds out 5 km blocks, excludes shared farms and removes training samples within 1 km of held-out samples. Every class must appear in both sets. The field comparison uses the same held-out geography for both models and exports `step1_field_salinity_selected.tif` with codes `1` (low), `2` (moderate), `3` (high) and `0` (no data). Field metrics evaluate sampled pixels at the chosen depth.
+The project groups ECe into low (`<4 dS/m`), moderate (`4–<16 dS/m`) and high (`≥16 dS/m`). These are prototype class boundaries derived by grouping the survey intervals. The evaluation holds out 5 km blocks, excludes shared farms and removes training samples within 1 km of held-out samples. Every class must appear in both sets. The trained model exports `step1_field_salinity_selected.tif` with codes `1` (low), `2` (moderate), `3` (high) and `0` (no data). Field metrics evaluate sampled pixels at the chosen depth.
 
 ## Step 2 · Groundwater salinity and candidate plots
 
@@ -214,6 +230,8 @@ The screen flags a parcel if at least one 60 m pixel center inside it has a high
 The historical groundwater map intersects all 6,655 plots. The 25 shortlisted plots contain 60 distinct pixels where both signals overlap, covering approximately 21.6 ha. Soil pixel counts use 60 m pixel centers and inherit the coverage of the selected soil map.
 
 EAD lists 147 monitoring wells in the study area. Eleven agricultural plots contain a public monitoring well, and all 25 shortlisted plots have zero listed wells inside their boundaries. The public points supply location and name. The nearest-well distance is measured from the parcel to the nearest listed well in the study area. Irrigation sources, current well TDS and measured soil salinity still require plot-level records before evaluating freshwater supplementation. [EAD monitoring wells layer](https://edp.ead.ae/server/rest/services/Enviroportal/Groundwater/MapServer/0)
+
+A separate check matched the published coordinates of 41 groundwater sampling sites from March 2018 to the parcel boundaries. One fell inside a shortlisted plot, **38290**, at sample site **25**. This is a lead for requesting the current well record. The published site provides evidence of historical sampling at that location. [Liwa groundwater study, Table 1](https://www.mdpi.com/2073-4441/12/10/2816)
 
 ```bash
 python -m sabkhaguard.groundwater fetch
@@ -234,3 +252,32 @@ python -m sabkhaguard.groundwater screen
 - **Well salinity.** Ask for the latest dated test from the supplying well, with TDS in mg/L and water electrical conductivity (ECw) in dS/m if available. Record the sample point and report reference so a blended outlet or a nearby monitoring well can be distinguished from the supplying well.
 - **Soil salinity.** Ask for a lab report with saturated-paste electrical conductivity (ECe) in dS/m, the sample ID, date, coordinates, and depth. For additional soil samples, use one row per sample in the [field salinity template](data/field-salinity-template.csv), retaining the plot-to-farm link. EAD lists a research No Objection Certificate for new physical sampling. [FAO soil measurement guidance](https://www.fao.org/4/t0667e/t0667e05.htm) · [EAD research sampling guidance](https://www.ead.gov.ae/en/Research-Hub/No-Objection-Certificate)
 - **Update the screen.** Pass the working worksheet or [irrigation CSV](data/plot-irrigation-template.csv) to `python -m sabkhaguard.groundwater screen --irrigation-records PATH`. This reads the plot ID, water source, well ID, ISO sample date, and measured TDS. It prioritizes high-soil plots with reported groundwater use and a linked reading above 2,000 mg/L. The field worksheet retains the original map matches for follow-up, and the soil reports need separate review for recency and representativeness.
+
+## Step 3 · Estimate freshwater blending
+
+- Run `python -m sabkhaguard.blending` after the groundwater screen to produce `outputs/step3-blending/blending_results.csv` and its summary. The current list has 25 pending plots and zero plot estimates.
+- Give the calculator a completed field worksheet with `--verification PATH` and a completed [blending inputs CSV](data/blending-input-template.csv) with `--inputs PATH`. Enter the crop-appropriate irrigation target, daily irrigation demand, and measured conductivity of the actual Ma Hawa water. Use dS/m for water conductivity and liters per day for the demand. The reference fields identify the records behind those values.
+- The calculator checks the reported source, supplying-well test, and a dated soil sample within the parcel. Pass `--sampled-since YYYY-MM-DD` to specify the oldest field evidence accepted for the assessment.
+- For a reachable target, it approximates the freshwater share as `(well ECw − target ECw) / (well ECw − Ma Hawa ECw)` and applies that share to a fixed daily irrigation demand. Output includes the freshwater-to-groundwater ratio and liters per day for each source. Field records and the crop-specific target still need review before applying an estimate.
+
+### Mock prototype walkthrough
+
+- The dashboard includes a separate mock scenario so Steps 2 and 3 can be demonstrated before field records arrive.
+- The 25 plot IDs, plot coordinates and historical EAD groundwater bands come from the screening output.
+- The irrigation sources, supplying-well IDs, well TDS, well ECw, soil ECe, sample dates, sample references, target ECw, irrigation demand and Ma Hawa ECw are synthetic.
+- Every mock reference is labeled `MOCK-PROTOTYPE-ONLY`. Every mock blending result has `data_status=mock`.
+- These values demonstrate data flow and calculations. They cannot support farm decisions, model validation, field claims or Ma Hawa equipment sizing.
+
+```bash
+python -m sabkhaguard.mock_data
+python -m sabkhaguard.blending \
+  --verification data/mock/plot_verification_mock.csv \
+  --inputs data/mock/blending_inputs_mock.csv \
+  --data-status mock --sampled-since 2026-01-01 \
+  --output outputs/step3-mock
+python -m sabkhaguard.dashboard
+```
+
+- [Mock field records](data/mock/plot_verification_mock.csv) contain fictional irrigation, well and soil checks for every shortlisted plot.
+- [Mock blending inputs](data/mock/blending_inputs_mock.csv) contain fictional target salinity, irrigation demand and Ma Hawa water salinity.
+- `outputs/step3-mock/blending_results.csv` contains the resulting 25 demonstration estimates.

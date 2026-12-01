@@ -1,4 +1,4 @@
-"""Compare one-season and pooled-season models on the same EAD polygon holdout."""
+"""Train one-season and pooled-season U-Net models on a shared EAD polygon split."""
 
 import argparse
 import json
@@ -51,11 +51,13 @@ def polygon_holdout(coordinates, polygons, labels):
 
 def imagery_metadata(path, src):
     tags = src.tags()
-    start, stop = tags.get("start"), tags.get("end_exclusive")
+    manifest_path = path.with_suffix(".json")
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    start = tags.get("start") or manifest.get("start")
+    stop = tags.get("end_exclusive") or manifest.get("end_exclusive")
     if not start or not stop or start >= stop:
-        raise ValueError(f"{path} needs a valid start and end_exclusive imagery tag.")
-    manifest = path.with_suffix(".json")
-    scenes = json.loads(manifest.read_text()).get("scenes", []) if manifest.is_file() else []
+        raise ValueError(f"{path} needs a valid start and end_exclusive date in its tags or manifest.")
+    scenes = manifest.get("scenes", [])
     return {"path": str(path), "start": start, "end_exclusive": stop,
             "scene_count": len(scenes) if scenes else None}
 
@@ -134,17 +136,19 @@ def compare(args, rasters):
         training_cubes = cubes[-count:]
         print(f"Fitting {regime} with {count} composite(s)", flush=True)
         suffix = "pooled" if regime == "pooled_seasons" else regime
-        samples = training_features[-count:].reshape(-1, len(FEATURES))
-        forest = fit_forest(samples, np.tile(truth, count))
-        rf_risk = predict_forest(forest, cubes[-1], reference_valid)
         unet_risk, checkpoint, unet_settings = train_unet(
             cubes[-1], reference_valid, src.transform, train_rows, train_cols, truth,
             CLASSES, BLOCK_METRES, SEED, args.epochs, training_cubes=training_cubes,
         )
         models = {}
-        joblib.dump({**model_metadata, "model": forest}, args.output / f"rf_{suffix}.joblib", compress=3)
         torch.save({**model_metadata, **checkpoint, "block_metres": BLOCK_METRES}, args.output / f"unet_{suffix}.pt")
-        for key, risk in {"rf": rf_risk, "unet": unet_risk}.items():
+        risks = {"unet": unet_risk}
+        if args.model == "compare":
+            samples = training_features[-count:].reshape(-1, len(FEATURES))
+            forest = fit_forest(samples, np.tile(truth, count))
+            risks["rf"] = predict_forest(forest, cubes[-1], reference_valid)
+            joblib.dump({**model_metadata, "model": forest}, args.output / f"rf_{suffix}.joblib", compress=3)
+        for key, risk in risks.items():
             model = {"train_metrics": scores(truth, risk[train_rows, train_cols], CLASSES),
                      "metrics": scores(labels[test], risk[rows[test], cols[test]], CLASSES)}
             if key == "unet":
@@ -173,6 +177,8 @@ def main():
     parser.add_argument("--imagery", type=Path, nargs="+", required=True)
     parser.add_argument("--labels", type=Path, default=Path("data/raw/ead-liwa-0-50cm.geojson"))
     parser.add_argument("--farm-mask", type=Path)
+    parser.add_argument("--model", choices=("unet", "compare"), default="unet",
+                        help="Use U-Net or reproduce the historical Random Forest comparison")
     parser.add_argument("--output", type=Path, default=Path("outputs/2026-expanded"))
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--benchmark-seasons", type=int,

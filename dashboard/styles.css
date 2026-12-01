@@ -35,7 +35,10 @@ nav a:hover { text-decoration: underline; }
 .location { margin: 0 0 6px; color: var(--accent); font-size: .875rem; font-weight: 700; }
 h1 { margin: 0; font-size: clamp(2.05rem, 4vw, 3rem); line-height: 1.08; letter-spacing: -.055em; }
 .notice { padding: 16px 20px; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
-.guide, .model-results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.mock-notice { margin: 0 0 22px; padding: 18px 20px; color: #4d350c; background: #fff4d5; border: 2px solid #d79b1e; border-radius: 13px; }
+.mock-notice h2 { margin: 0; color: #573d0c; font-size: 1.2rem; }
+.mock-notice .plain-list { color: #624813; }
+.guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .guide { margin-bottom: 22px; }
 .guide-card { padding: 18px 20px; border-top: 3px solid var(--accent); }
 .plain-list { margin: 9px 0 0; padding-left: 1.2em; color: var(--muted); line-height: 1.55; }
@@ -55,7 +58,7 @@ h1 { margin: 0; font-size: clamp(2.05rem, 4vw, 3rem); line-height: 1.08; letter-
 .panel p { margin: 4px 0 0; color: var(--muted); font-size: .875rem; line-height: 1.5; }
 .map-panel { overflow: hidden; }
 .map-header { display: flex; align-items: center; gap: 15px; justify-content: space-between; padding: 15px 18px; }
-.layers { display: flex; width: fit-content; padding: 4px; gap: 2px; border-radius: 9px; background: #edf2ed; }
+.layers { display: flex; flex-wrap: wrap; width: fit-content; padding: 4px; gap: 2px; border-radius: 9px; background: #edf2ed; }
 .layers button { background: transparent; border: 1px solid transparent; border-radius: 6px; white-space: nowrap; padding: 6px 10px; font-size: .875rem; font-weight: 650; color: var(--muted); cursor: pointer; }
 .layers button:hover { background: #e3ece4; }
 .layers button[aria-pressed="true"] { background: #fff; border-color: #cbdad0; box-shadow: 0 1px 2px #21372a18; color: var(--accent); }
@@ -83,12 +86,9 @@ h1 { margin: 0; font-size: clamp(2.05rem, 4vw, 3rem); line-height: 1.08; letter-
 .legend-key small { grid-column: 2; font-size: .8125rem; color: var(--muted); font-weight: 500; }
 .swatch { width: 10px; height: 10px; border: 1px solid #0002; border-radius: 3px; }
 .legend-value { font-size: 1.08rem; font-variant-numeric: tabular-nums; font-weight: 700; }
+.legend .ndvi-legend { border: 0; padding: 24px 0 0; background: linear-gradient(90deg, #8e5328, #f3d67d, #1a804d) top / 100% 16px no-repeat; }
 .models-panel { margin-top: 18px; padding: 17px 18px; scroll-margin-top: 12px; }
-.model-results, .plots, .metric-help { margin-top: 14px; }
-.model-results article { padding: 14px; background: #f4f7f3; border: 1px solid var(--border); border-radius: 8px; }
-.model-results h3 { margin: 0; font-size: 1.04rem; }
-.metric-help summary { width: fit-content; color: var(--accent); font-weight: 650; cursor: pointer; }
-.plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .plots figure { margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
 .plots figcaption { padding-bottom: 8px; font-size: .95rem; font-weight: 650; }
 .plots img { display: block; width: 100%; height: auto; }
@@ -117,7 +117,7 @@ main a { text-underline-offset: 3px; }
   .layers button { padding-inline: 7px; }
   .map-foot { padding-inline: 30px 13px; }
   .viewport { min-height: 231px; }
-  .guide, .model-results, .plots { grid-template-columns: minmax(0, 1fr); }
+  .guide, .plots { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

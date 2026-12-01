@@ -4,7 +4,7 @@ const data = window.liwaDashboard;
 const element = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const formatNumber = (value) => number.format(value);
-const models = { rf: "Random Forest", unet: "U‑Net" };
+const layerNames = { coverage: "EAD soil map", unet: "U‑Net", ndvi: "Satellite greenness" };
 const labels = {
   1: ["Low", "#30d7a1"], 2: ["Moderate", "#ffc348"], 3: ["High", "#fe5b60"],
   4: ["No mapped label", "#cad4cd"], 5: ["Overlapping labels", "#ac74e6"],
@@ -22,7 +22,8 @@ function fillStatistics() {
 
 function setLayer(layer) {
   const isCoverage = layer === "coverage";
-  const displayName = isCoverage ? "EAD soil map" : models[layer];
+  const isNdvi = layer === "ndvi";
+  const displayName = layerNames[layer];
   const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(data.start));
   for (const button of document.querySelectorAll("[data-layer]")) {
@@ -30,16 +31,32 @@ function setLayer(layer) {
   }
   const overlay = element("overlay");
   overlay.src = `generated/${layer}.png`;
-  overlay.alt = `${displayName} over the Liwa agricultural mask`;
+  overlay.alt = `${displayName} over likely farmland in Liwa`;
   const modelPeriod = data.training ? `Trained on ${data.training.first_year}–${data.training.last_year} composites`
     : `January–March ${data.start.slice(0, 4)} model run`;
-  element("map-period").textContent = isCoverage ? `${month} Sentinel‑2 composite` : modelPeriod;
-  element("map-note").textContent = isCoverage ? "Historical soil survey over satellite imagery" : `Predicted soil risk over the ${month} basemap`;
-  element("legend-title").textContent = isCoverage ? "Historical soil levels" : `${displayName} predictions`;
-  element("legend-caption").textContent = isCoverage ? "Counts of map squares in each EAD category." : "Counts of map squares in each predicted risk level.";
+  element("map-period").textContent = isNdvi ? `January–March ${data.ndvi_year}` : isCoverage ? `${month} Sentinel‑2 composite` : modelPeriod;
+  const notes = {
+    coverage: "Historical soil survey over satellite imagery",
+    unet: "Low and high risk predicted by U‑Net",
+    ndvi: "Greenness in areas mapped as likely farmland",
+  };
+  element("map-note").textContent = notes[layer];
+  element("legend-title").textContent = isCoverage ? "Historical soil levels" : isNdvi ? "Vegetation greenness" : "U‑Net risk levels";
+  element("legend-caption").textContent = isNdvi ? "Lower to higher greenness on the NDVI scale." : "Counts of map squares in each category.";
 
   const legend = element("legend");
   legend.replaceChildren();
+  if (isNdvi) {
+    const ramp = document.createElement("li");
+    ramp.className = "ndvi-legend";
+    for (const value of ["−1", "+1"]) {
+      const endpoint = document.createElement("span");
+      endpoint.textContent = value;
+      ramp.append(endpoint);
+    }
+    legend.append(ramp);
+    return;
+  }
   for (const [code, count] of Object.entries(data.layers[layer])) {
     if (!count && Number(code) > 3) continue;
     if (!isCoverage && Number(code) === 2 && !count) continue;
@@ -66,32 +83,17 @@ function setLayer(layer) {
   }
 }
 
-function fillComparison() {
-  element("test-note").textContent = `Both models were tested on ${data.holdout_pixels} map squares from ${data.holdout_polygons} EAD areas set aside during training.`;
-  for (const [key, model] of Object.entries(data.comparison)) {
-    const card = document.createElement("article");
-    const name = document.createElement("h3");
-    name.textContent = models[key];
-    const metrics = model.metrics;
-    const correct = metrics.confusion_matrix.reduce((total, values, i) => total + values[i], 0);
-    const results = [`Matched ${correct} of ${data.holdout_pixels} EAD labels (${formatNumber(metrics.accuracy * 100)}%).`];
-    const high = metrics.confusion_matrix_order.indexOf("high");
-    if (high >= 0) {
-      const highRow = metrics.confusion_matrix[high];
-      const total = highRow.reduce((sum, count) => sum + count, 0);
-      results.push(`Found ${highRow[high]} of ${total} squares labeled high by EAD.`);
-    }
-    results.push(`Macro F1 ${metrics.macro_f1.toFixed(3)} · Macro IoU ${metrics.macro_iou.toFixed(3)}`);
-    if (key === data.selected) results.push("Selected for the exported soil risk map.");
-    const list = document.createElement("ul");
-    list.className = "plain-list";
-    for (const text of results) {
-      const item = document.createElement("li");
-      item.textContent = text;
-      list.append(item);
-    }
-    card.append(name, list);
-    element("model-results").append(card);
+function fillImagery() {
+  const years = data.imagery_years ?? [data.start.slice(0, 4)];
+  const range = years.length > 1 ? `${years[0]}–${years.at(-1)}` : years[0];
+  const source = data.imagery_source ?? "Earth Search";
+  element("imagery-summary").textContent = `Sentinel‑2 imagery for January to March, ${range}, came through ${source}.`;
+  if (data.ndvi_year) document.querySelector('[data-layer="ndvi"]').hidden = false;
+  if (data.climate) {
+    const { first_year, last_year, min_temperature, max_temperature, min_humidity, max_humidity } = data.climate;
+    const item = element("climate-summary");
+    item.textContent = `At three Liwa locations, January–March ERA5‑Land monthly averages for ${first_year}–${last_year} ranged from ${formatNumber(min_temperature)}–${formatNumber(max_temperature)} °C and ${formatNumber(min_humidity)}–${formatNumber(max_humidity)}% relative humidity.`;
+    item.hidden = false;
   }
 }
 
@@ -99,9 +101,43 @@ function fillVerification() {
   if (!data.verification) return;
   const { plots, source_records, well_readings } = data.verification;
   element("verification-summary").textContent = `${plots} plots had both high modeled soil risk and a high salt band on the historical EAD groundwater map.`;
-  element("verification-status").textContent = `The screen has ${source_records} irrigation source records and ${well_readings} linked well TDS readings for those plots. Soil lab results are collected in the worksheet.`;
+  const realCompleted = data.blending?.field_records_complete ?? 0;
+  element("verification-status").textContent = `Real-data status: ${realCompleted} of ${plots} plots have all three field checks. The screen currently has ${source_records} confirmed irrigation sources and ${wellReadingsText(well_readings)}.`;
+  if (data.mock) {
+    const mock = element("verification-mock-status");
+    mock.textContent = `Mock prototype status: ${data.mock.field_records_complete} of ${plots} plots have synthetic irrigation, well and soil records.`;
+    mock.hidden = false;
+  }
   element("verification").hidden = false;
   element("verification-link").hidden = false;
+}
+
+function wellReadingsText(count) {
+  return `${count} linked well reading${count === 1 ? "" : "s"}`;
+}
+
+function fillBlending() {
+  if (!data.blending && !data.mock) return;
+  const real = data.blending ?? { plots: data.mock.plots, estimates: 0 };
+  element("blending-summary").textContent = `Real-data status: freshwater estimates are available for ${real.estimates} of ${real.plots} plots.`;
+  if (data.mock) {
+    const status = element("blending-mock-status");
+    status.textContent = `Mock prototype status: freshwater estimates are available for ${data.mock.estimates} of ${data.mock.plots} plots.`;
+    status.hidden = false;
+    const inputs = element("blending-mock-inputs");
+    inputs.textContent = `Mock assumptions: supplying-well ECw ranges from ${formatNumber(data.mock.groundwater_ecw_min_ds_m)} to ${formatNumber(data.mock.groundwater_ecw_max_ds_m)} dS/m, target ECw is ${formatNumber(data.mock.target_ecw_min_ds_m)} dS/m, Ma Hawa ECw is ${formatNumber(data.mock.awg_ecw_min_ds_m)} dS/m, and daily demand ranges from ${formatNumber(data.mock.irrigation_l_per_day_min)} to ${formatNumber(data.mock.irrigation_l_per_day_max)} litres.`;
+    inputs.hidden = false;
+    const range = element("blending-mock-range");
+    range.textContent = `Across the mock estimates, the freshwater share ranges from ${formatNumber(data.mock.freshwater_share_min_pct)}% to ${formatNumber(data.mock.freshwater_share_max_pct)}%. The combined mock requirement is ${formatNumber(data.mock.freshwater_l_per_day_total)} litres per day.`;
+    range.hidden = false;
+  }
+  element("blending").hidden = false;
+  element("blending-link").hidden = false;
+}
+
+function fillPrototypeNotice() {
+  if (!data.mock) return;
+  element("prototype-notice").hidden = false;
 }
 
 function fillDiagnostics() {
@@ -184,8 +220,10 @@ function setupMap() {
 if (data) {
   fillStatistics();
   setLayer("coverage");
-  fillComparison();
+  fillImagery();
+  fillPrototypeNotice();
   fillVerification();
+  fillBlending();
   fillDiagnostics();
   element("unavailable").hidden = true;
   element("dashboard").hidden = false;
