@@ -2,6 +2,13 @@
 
 SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricultural stress in the Liwa Crescent, Al Dhafra, UAE. This repository implements imagery and soil-data acquisition, Random Forest and U-Net training, and model comparison and map export for section 12, step 1 of the project plan.
 
+## Download the dataset
+
+- [Prepared training features, about 900 KB](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/training_features.npz) for working with the 30,940 seasonal observations and the fixed spatial holdout.
+- [Full project data bundle, about 452 MB](https://github.com/FatimaSaadat17/Lettuce-Build-/releases/download/liwa-data-v1/sabkhaguard-liwa-data-v1.zip) for the ten annual composites, the February basemap, the EAD polygons, trained models and dashboard assets.
+
+Clone this repository, then extract the full bundle into its root so that `data/`, `outputs/`, and `dashboard/` merge with the existing folders. Open [dashboard/index.html](dashboard/index.html) to view the results, or follow the [dataset guide](data/README.md) to train a model or verify your download.
+
 ## First Liwa run
 
 - Downloaded and processed 12 Sentinel-2 scenes for each January–March season from 2024 to 2026. The local run used Earth Search at 60 m because Earth Engine credentials were unavailable. The Earth Engine export workflow is included below.
