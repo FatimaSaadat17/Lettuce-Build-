@@ -16,7 +16,7 @@ from scipy.spatial import cKDTree
 from shapely.geometry import mapping, shape
 from shapely.validation import make_valid
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import confusion_matrix, precision_recall_fscore_support, jaccard_score
+from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support, jaccard_score
 from sklearn.model_selection import GroupShuffleSplit
 
 from .datasets import BANDS, CRS, LIWA, NODATA, STACK, season, write_json
@@ -207,6 +207,8 @@ def scores(truth, prediction, classes):
     )
     iou = jaccard_score(truth, prediction, labels=classes, average=None, zero_division=0)
     return {
+        "accuracy": float(accuracy_score(truth, prediction)),
+        "confusion_matrix_order": [CLASS_NAMES[code] for code in classes],
         "confusion_matrix": confusion_matrix(truth, prediction, labels=classes).tolist(),
         "macro_f1": float(f1.mean()), "macro_iou": float(iou.mean()),
         "classes": {CLASS_NAMES[code]: {
@@ -258,12 +260,14 @@ def train(args, src, cube, valid):
         "entity_counts": {name: len(set(entities[ids]))
                           for name, ids in {"train": train_rows, "holdout": test_rows}.items()},
     }
+    holdout_metrics = scores(labels[test_rows], forest.predict(x[test_rows]), class_ids)
     if field:
         report["season"] = season(args.year)
         report["depth_cm"] = [0, args.depth_bottom]
-        report["field_holdout_metrics"] = scores(labels[test_rows], forest.predict(x[test_rows]), class_ids)
+        report["field_holdout_metrics"] = holdout_metrics
     else:
-        report["interpretation"] = "Experimental model trained on historical mapped categories. Field validation unavailable."
+        report["mapped_holdout_metrics"] = holdout_metrics
+        report["interpretation"] = "Scores measure agreement with historical EAD mapped categories. Field validation unavailable."
 
     name = "rf_field_salinity" if field else "rf_ead_experiment"
     risk = np.zeros(src.shape, dtype="uint8")

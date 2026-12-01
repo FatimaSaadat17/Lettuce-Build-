@@ -66,7 +66,16 @@ python -m sabkhaguard.baseline mapped --imagery "$imagery" --binary --output out
 ```
 
 - `liwa_screening_indices.tif` contains NDVI, NDMI and SI1 over the candidate agriculture mask.
-- The mapped dataset contains 19 non-saline polygons, one slightly saline polygon, 13 strongly saline polygons and 101 very strongly saline polygons. The single moderate-class polygon cannot support an independent geographic evaluation. `--binary` fits the two represented extremes and saves `rf_ead_experiment.joblib`, a class GeoTIFF and a JSON report. The model learns historical mapped classes using recent imagery, so its predictions are for demonstration only. The JSON reports spatial split and sample counts. Field accuracy is unavailable for this experiment.
+- The mapped dataset contains 19 non-saline polygons, one slightly saline polygon, 13 strongly saline polygons and 101 very strongly saline polygons. The single moderate-class polygon cannot support an independent geographic evaluation. `--binary` fits the two represented extremes and saves `rf_ead_experiment.joblib`, a class GeoTIFF and a JSON report. The `mapped_holdout_metrics` section reports agreement with historical mapped classes alongside the spatial split and sample counts.
+
+### 2026 mapped holdout results
+
+The model matched the EAD map for all 11 held-out pixels from five polygons. Macro F1 and macro IoU were both 1.00. The small holdout, especially the three high-class pixels, limits what this result says about performance on other farms. Field accuracy remains unknown.
+
+| EAD class | Predicted low | Predicted high | Precision | Recall | F1 | IoU |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low | 8 | 0 | 1.00 | 1.00 | 1.00 | 1.00 |
+| High | 0 | 3 | 1.00 | 1.00 | 1.00 | 1.00 |
 
 ### Train the three-class model on measured ECe
 
