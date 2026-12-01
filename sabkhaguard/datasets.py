@@ -28,6 +28,7 @@ STAC_BANDS = ("blue", "green", "red", "nir", "swir16", "swir22")
 STACK = (*BANDS, "landcover")
 NODATA = -9999
 CLEAR_SCL = (4, 5, 6)
+REFLECTANCE_CONVENTION = "STAC scale applied to pre-baseline-04.00 or already BOA-offset-adjusted COGs"
 EAD_LAYER = (
     "https://arcgis.sdi.abudhabi.ae/agspublish/rest/services/"
     "OpenData/ADSDI_OpenData/MapServer/181"
@@ -135,8 +136,12 @@ def search_scenes(year, per_tile, month=None):
                 continue
             if props["datetime"][:10] >= stop:
                 continue
-            # Some older COG metadata repeats the offset after it was applied to the pixels.
-            if props.get("earthsearch:boa_offset_applied") is not True:
+            # Before baseline 04.00 there was no BOA offset. For later COGs,
+            # use only those flagged as already corrected to avoid ambiguous metadata.
+            baseline = props.get("s2:processing_baseline")
+            if props.get("earthsearch:boa_offset_applied") is not True and not (
+                baseline and float(baseline) < 4
+            ):
                 continue
             overlap = shape(item["geometry"]).intersection(footprint).area
             if overlap > 0:
@@ -160,7 +165,7 @@ def search_scenes(year, per_tile, month=None):
                 break
         print(f"{period} {tile}: {', '.join(sorted(dates))}", flush=True)
     if not selected:
-        raise ValueError(f"Earth Search returned no offset-adjusted Sentinel-2 COGs for {period} in Liwa.")
+        raise ValueError(f"Earth Search returned no compatible Sentinel-2 COGs for {period} in Liwa.")
     return selected
 
 
@@ -245,9 +250,12 @@ def earth_search(output, years, resolution, per_tile, month=None):
             "start": start, "end_exclusive": stop, "grid_resolution_m": resolution,
             "landcover": "ESA WorldCover 2021 v200", "clear_scl": CLEAR_SCL,
             "sentinel2_cog_overview_m": 40,
-            "reflectance": "STAC scale applied to COGs flagged as already BOA-offset-adjusted",
+            "reflectance": REFLECTANCE_CONVENTION,
             "scenes": [{"id": item["id"], "date": item["properties"]["datetime"],
-                        "cloud_cover_pct": item["properties"]["eo:cloud_cover"]} for item in items],
+                        "cloud_cover_pct": item["properties"]["eo:cloud_cover"],
+                        "processing_baseline": item["properties"].get("s2:processing_baseline"),
+                        "boa_offset_applied": item["properties"].get("earthsearch:boa_offset_applied")}
+                       for item in items],
         })
         print(f"Saved {path}", flush=True)
 

@@ -85,6 +85,10 @@ h1 { margin: 0; font-size: clamp(2.05rem, 4vw, 3rem); line-height: 1.08; letter-
 
 .models-panel { margin-top: 18px; padding: 17px 18px 8px; scroll-margin-top: 12px; }
 .models-header { margin-bottom: 13px; }
+.plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-bottom: 8px; }
+.plots figure { margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.plots figcaption { padding-bottom: 8px; font-size: .95rem; font-weight: 650; }
+.plots img { display: block; width: 100%; height: auto; }
 .table-wrap { overflow-x: auto; }
 table { width: 100%; min-width: 485px; border-collapse: collapse; text-align: left; font-size: .9375rem; font-variant-numeric: tabular-nums; }
 thead { color: var(--muted); background: #f1f5f0; }
@@ -119,6 +123,7 @@ footer a { text-underline-offset: 3px; }
   .layers button { padding-inline: 7px; }
   .map-foot { padding-inline: 13px; }
   .viewport { min-height: 231px; }
+  .plots { grid-template-columns: minmax(0, 1fr); }
   table { min-width: 0; font-size: .8125rem; }
   th, td { padding: 9px 6px; }
   thead th { font-size: .8125rem; }

@@ -31,7 +31,9 @@ function setLayer(layer) {
   const overlay = element("overlay");
   overlay.src = `generated/${layer}.png`;
   overlay.alt = `${displayName} over the Liwa agricultural mask`;
-  element("map-period").textContent = isCoverage ? `${month} Sentinel‑2 composite` : `January–March ${data.start.slice(0, 4)} model run`;
+  const modelPeriod = data.training ? `Trained on ${data.training.first_year}–${data.training.last_year} composites`
+    : `January–March ${data.start.slice(0, 4)} model run`;
+  element("map-period").textContent = isCoverage ? `${month} Sentinel‑2 composite` : modelPeriod;
   element("map-note").textContent = isCoverage ? "Historical EAD classes over Sentinel‑2" : `Experimental predictions over the ${month} basemap`;
   element("legend-title").textContent = isCoverage ? "Mapped soil labels" : `${displayName} predictions`;
   element("legend-caption").textContent = isCoverage ? "Pixels with usable imagery in the candidate farm mask" : "Pixels in the January–March model output";
@@ -65,7 +67,8 @@ function setLayer(layer) {
 }
 
 function fillComparison() {
-  element("test-note").textContent = `Agreement with historical EAD labels on ${data.holdout_pixels} held-out pixels from ${data.holdout_polygons} polygons. Field validation is still pending.`;
+  const scope = data.training ? "Pooled-model agreement" : "Agreement";
+  element("test-note").textContent = `${scope} with historical EAD labels on ${data.holdout_pixels} held-out pixels from ${data.holdout_polygons} polygons. Field validation is still pending.`;
   for (const [key, model] of Object.entries(data.comparison)) {
     const row = document.createElement("tr");
     const name = document.createElement("th");
@@ -74,7 +77,7 @@ function fillComparison() {
     if (key === data.selected) {
       const badge = document.createElement("span");
       badge.className = "pill selected";
-      badge.textContent = "Selected";
+      badge.textContent = data.training ? "Best pooled" : "Selected";
       name.append(badge);
     }
     row.append(name);
@@ -88,6 +91,14 @@ function fillComparison() {
     }
     element("model-rows").append(row);
   }
+}
+
+function fillDiagnostics() {
+  if (!data.training) return;
+  const { locations, observations, seasons, last_year: evaluationYear } = data.training;
+  element("training-summary").textContent = `${formatNumber(observations)} seasonal observations at ${formatNumber(locations)} training locations across ${seasons} composites. Both runs use the same geographic holdout on the ${evaluationYear} composite.`;
+  element("diagnostics").hidden = false;
+  element("diagnostics-link").hidden = false;
 }
 
 function setupMap() {
@@ -162,6 +173,7 @@ if (data) {
   fillStatistics();
   setLayer("coverage");
   fillComparison();
+  fillDiagnostics();
   element("unavailable").hidden = true;
   element("dashboard").hidden = false;
   setupMap();

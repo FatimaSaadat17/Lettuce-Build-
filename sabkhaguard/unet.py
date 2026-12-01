@@ -125,7 +125,8 @@ def predict(model, cube, valid, image_tiles, codes, mean, std):
     return risk
 
 
-def train_unet(cube, valid, transform, rows, cols, labels, classes, block_metres, seed, epochs):
+def train_unet(cube, valid, transform, rows, cols, labels, classes, block_metres, seed, epochs,
+               training_cubes=None):
     torch.manual_seed(seed)
     torch.set_num_threads(min(torch.get_num_threads(), 4))
     rng = np.random.default_rng(seed)
@@ -138,7 +139,9 @@ def train_unet(cube, valid, transform, rows, cols, labels, classes, block_metres
     training_labels[rows, cols] = encoded
     labeled_tiles = [tile for tile in image_tiles
                      if (training_labels[tile.rows, tile.cols] != IGNORE_LABEL).any()]
-    samples = cube[:, rows, cols]
+    training_cubes = (cube,) if training_cubes is None else training_cubes
+    patches = list(product(range(len(training_cubes)), labeled_tiles))
+    samples = np.concatenate([image[:, rows, cols] for image in training_cubes], axis=1)
     mean = samples.mean(axis=1)
     std = np.maximum(samples.std(axis=1), 1e-6)
     weights = torch.tensor(len(labels) / (len(classes) * np.bincount(encoded)), dtype=torch.float32)
@@ -146,14 +149,16 @@ def train_unet(cube, valid, transform, rows, cols, labels, classes, block_metres
     optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
     criterion = nn.CrossEntropyLoss(weight=weights, ignore_index=IGNORE_LABEL)
 
+    loss_history = []
     for epoch in range(1, epochs + 1):
-        order = rng.permutation(len(labeled_tiles))
+        order = rng.permutation(len(patches))
         model.train()
+        total_loss = 0.0
         for start in range(0, len(order), BATCH_SIZE):
             inputs, targets = [], []
             for index in order[start:start + BATCH_SIZE]:
-                tile = labeled_tiles[index]
-                image = image_patch(cube, tile, mean, std)
+                season_index, tile = patches[index]
+                image = image_patch(training_cubes[season_index], tile, mean, std)
                 target = target_patch(training_labels, tile)
                 axes = tuple(axis for axis in (-2, -1) if rng.integers(2))
                 inputs.append(torch.flip(image, axes))
@@ -164,6 +169,8 @@ def train_unet(cube, valid, transform, rows, cols, labels, classes, block_metres
                 raise ValueError("U-Net training loss became non-finite.")
             loss.backward()
             optimizer.step()
+            total_loss += loss.item()
+        loss_history.append(total_loss / ((len(patches) + BATCH_SIZE - 1) // BATCH_SIZE))
         if epoch == 1 or epoch % 10 == 0 or epoch == epochs:
             print(f"U-Net epoch {epoch}/{epochs}", flush=True)
 
@@ -171,5 +178,6 @@ def train_unet(cube, valid, transform, rows, cols, labels, classes, block_metres
     checkpoint = {"state_dict": model.state_dict(), "channel_mean": mean.tolist(),
                   "channel_std": std.tolist()}
     settings = {"patch_pixels": PATCH_SIZE, "halo_pixels": HALO, "epochs": epochs,
-                "training_patches": len(labeled_tiles), "observation_mask_channel": True}
+                "training_patches": len(patches), "observation_mask_channel": True,
+                "mean_batch_loss_by_epoch": loss_history}
     return risk, checkpoint, settings

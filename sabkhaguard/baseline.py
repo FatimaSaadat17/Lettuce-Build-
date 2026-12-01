@@ -240,17 +240,25 @@ def write_raster(path, src, values, names, nodata, tags, colormap=None):
             dst.write_colormap(1, colormap)
 
 
-def fit_random_forest(cube, valid, rows, cols, labels):
+def fit_forest(samples, labels):
     forest = RandomForestClassifier(n_estimators=300, min_samples_leaf=3,
                                     class_weight="balanced_subsample", n_jobs=-1, random_state=SEED)
-    forest.fit(cube[:, rows, cols].T, labels)
+    return forest.fit(samples, labels)
+
+
+def predict_forest(forest, cube, valid):
     risk = np.zeros(valid.shape, dtype="uint8")
     target = np.flatnonzero(valid)
     inputs = cube.reshape(len(FEATURES), -1)
     for start in range(0, len(target), 50_000):
         pixels = target[start:start + 50_000]
         risk.flat[pixels] = forest.predict(inputs[:, pixels].T)
-    return risk, forest
+    return risk
+
+
+def fit_random_forest(cube, valid, rows, cols, labels):
+    forest = fit_forest(cube[:, rows, cols].T, labels)
+    return predict_forest(forest, cube, valid), forest
 
 
 def train(args, src, cube, valid):

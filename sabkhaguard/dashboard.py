@@ -46,11 +46,24 @@ def render_layer(path, destination, basemap):
 
 def prepare():
     audit_dir = ROOT / "outputs" / "coverage-2026-02"
-    model_dir = ROOT / "outputs" / "2026"
     audit = read_report(audit_dir / "label_coverage.json")
-    comparison = read_report(model_dir / "step1_ead_experiment_comparison.json")
     destination = PAGE / "generated"
     destination.mkdir(exist_ok=True)
+    expanded_path = ROOT / "outputs" / "2026-expanded" / "multiyear_comparison.json"
+    training = None
+    if expanded_path.is_file():
+        from .dashboard_plots import save_plots
+
+        model_dir = expanded_path.parent
+        comparison = read_report(expanded_path)
+        seasons = comparison["imagery"]
+        training = {"locations": comparison["training_locations"], "observations": comparison["training_observations"],
+                    "seasons": len(seasons), "first_year": seasons[0]["start"][:4],
+                    "last_year": seasons[-1]["start"][:4]}
+        save_plots(comparison, destination)
+    else:
+        model_dir = ROOT / "outputs" / "2026"
+        comparison = read_report(model_dir / "step1_ead_experiment_comparison.json")
     sources = {"coverage": audit_dir / "label_coverage.tif",
                **{key: model_dir / model["map"] for key, model in comparison["models"].items()}}
     with rasterio.open(ROOT / audit["imagery"]) as basemap:
@@ -64,6 +77,7 @@ def prepare():
         "source_scenes": audit["source_scenes"], "resolution": audit["pixel_size_metres"][0],
         "start": audit["imagery_start"], "soil_source": audit["soil_source"],
         "comparison": comparison["models"], "selected": comparison["selected_model"],
+        "training": training,
         "holdout_pixels": sum(comparison["pixel_counts"]["holdout"].values()),
         "holdout_polygons": comparison["entity_counts"]["holdout"],
         "map": metadata, "layers": layers,

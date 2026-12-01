@@ -8,6 +8,26 @@ SabkhaGuard Vision is a Ma Hawa Environment Award prototype for screening agricu
 - Downloaded 134 public EAD soil salinity polygons. Both models trained on the same 158 labeled pixels from 13 polygons and were evaluated on the same 11 geographically separated pixels from five other polygons. Random Forest led the comparison and was exported as the selected low/high prototype map across 20,972 candidate agricultural pixels.
 - A field-validated three-class map remains pending on dated, georeferenced soil measurements. The public layer has one polygon in the prototype’s moderate class, which cannot represent both sides of a geographic split.
 
+## Expanded training and diagnostics
+
+The expanded run pools the January–March 2024, 2025, and 2026 composites (36 Sentinel‑2 scenes). It uses 9,288 seasonal observations at 3,096 distinct training locations from nine EAD polygons. Both models also train on 2026 alone with the same 3,096 locations for comparison. U‑Net uses 89 patches in the one-season run and 267 seasonal patches in the pooled run, with 12 epochs per run.
+
+The split holds out entire EAD polygons, excludes their 5 km blocks and a 1 km buffer from training, and applies the split to every season before fitting. Both runs use a new 82-pixel holdout on the 2026 composite, including three high-class pixels from two polygons.
+
+| Model | 2026-only training F1 | 2026-only holdout F1 | Pooled training F1 | Pooled holdout F1 |
+| --- | ---: | ---: | ---: | ---: |
+| Random Forest | 0.986 | 0.491 | 0.986 | 0.491 |
+| U-Net | 0.840 | 0.897 | 0.622 | 0.624 |
+
+The table reports macro F1. Training scores also use the 2026 composite for comparability. Random Forest missed all three high-class holdout pixels in both runs. Both U-Net runs detected two, and the pooled U-Net added eight low-to-high errors. The extra imagery did not improve this holdout, and the repeated historical labels do not add independent field measurements. All scores measure agreement with the EAD map.
+
+```bash
+python -m sabkhaguard.multiyear --imagery \
+  data/raw/liwa-stac-2024.tif data/raw/liwa-stac-2025.tif data/raw/liwa-stac-2026.tif
+```
+
+`outputs/2026-expanded/` contains the models and GeoTIFFs for both runs and the full `multiyear_comparison.json` report.
+
 ## Local dashboard preview
 
 After installing `requirements.txt` and producing the February coverage audit and 2026 model comparison, prepare the dashboard and open [dashboard/index.html](dashboard/index.html) in a browser.
@@ -16,7 +36,7 @@ After installing `requirements.txt` and producing the February coverage audit an
 python -m sabkhaguard.dashboard
 ```
 
-The local preview uses the existing rasters and reports under `outputs/`. Switch between EAD coverage, Random Forest, and U-Net on the map, then compare their held-out scores below. The generated assets stay under `dashboard/generated/` and can be rebuilt when the source results change.
+The preview reads the expanded results when available and displays the pooled maps, Matplotlib plots of training and holdout macro F1, confusion matrices, U-Net training loss, and class support. Switch between EAD coverage, Random Forest, and U-Net on the map. The generated assets stay under `dashboard/generated/` and can be rebuilt when the source results change.
 
 ## Data sources
 
